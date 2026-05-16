@@ -50,6 +50,12 @@ jobs:
         working-directory: web
         run: npm run build
 
+      - name: Prepare Laravel environment
+        working-directory: web
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
       - name: Run Laravel tests
         working-directory: web
         run: php artisan test
