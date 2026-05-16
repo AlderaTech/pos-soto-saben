@@ -1,0 +1,6 @@
+*
+!generated/
+!generated/menu-images/
+!generated/menu-images/source/
+!generated/menu-images/source/*.png
+!.gitignore

@@ -1,0 +1,290 @@
+import 'package:flutter/material.dart';
+
+import '../../../../core/error/api_exception.dart';
+import '../../../../core/utils/currency_input.dart';
+import '../../../../core/widgets/field_uang.dart';
+import '../../domain/entities/transaksi_kasir.dart';
+import '../controllers/kasir_controller.dart';
+
+Future<TransaksiKasir?> showPaymentDialog(
+  BuildContext context,
+  KasirController controller,
+) async {
+  final width = MediaQuery.sizeOf(context).width;
+  final compact = width < 340;
+  final receivedMoney = TextEditingController(
+    text: formatInputUang(controller.totalKeranjang),
+  );
+  TransaksiKasir? transaction;
+
+  final success = await showDialog<bool>(
+    context: context,
+    builder: (context) => _PaymentDialogContent(
+      controller: controller,
+      receivedMoney: receivedMoney,
+      compact: compact,
+      onSaved: (value) => transaction = value,
+    ),
+  );
+
+  receivedMoney.dispose();
+
+  if (success == true) {
+    return transaction;
+  }
+
+  return null;
+}
+
+class _PaymentDialogContent extends StatefulWidget {
+  const _PaymentDialogContent({
+    required this.controller,
+    required this.receivedMoney,
+    required this.compact,
+    required this.onSaved,
+  });
+
+  final KasirController controller;
+  final TextEditingController receivedMoney;
+  final bool compact;
+  final ValueChanged<TransaksiKasir> onSaved;
+
+  @override
+  State<_PaymentDialogContent> createState() => _PaymentDialogContentState();
+}
+
+class _PaymentDialogContentState extends State<_PaymentDialogContent> {
+  var paymentMethod = 'tunai';
+  var isSaving = false;
+  String? paymentMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = widget.compact ? 16.0 : 20.0;
+
+    return AlertDialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 10 : 20,
+        vertical: 16,
+      ),
+      titlePadding: EdgeInsets.fromLTRB(padding, padding, padding, 0),
+      contentPadding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
+      actionsPadding: EdgeInsets.fromLTRB(padding, 12, padding, padding),
+      title: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6F1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.payments_outlined, size: 20),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Pembayaran')),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PaymentSummary(controller: widget.controller),
+            if (paymentMessage != null) ...[
+              const SizedBox(height: 12),
+              _PaymentError(message: paymentMessage!),
+            ],
+            const SizedBox(height: 14),
+            FieldUang(
+              controller: widget.receivedMoney,
+              labelText: 'Uang Diterima',
+              enabled: !isSaving,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Metode Pembayaran',
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: const Color(0xFF52525B)),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'tunai',
+                  label: Text('Tunai'),
+                  icon: Icon(Icons.payments_outlined),
+                ),
+                ButtonSegment(
+                  value: 'qris',
+                  label: Text('QRIS'),
+                  icon: Icon(Icons.qr_code_2),
+                ),
+                ButtonSegment(
+                  value: 'debit',
+                  label: Text('Debit'),
+                  icon: Icon(Icons.credit_card),
+                ),
+              ],
+              selected: {paymentMethod},
+              showSelectedIcon: false,
+              onSelectionChanged: isSaving
+                  ? null
+                  : (value) => setState(() => paymentMethod = value.first),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton(
+                onPressed: isSaving ? null : _save,
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Simpan'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _save() async {
+    final received = nilaiInputUang(widget.receivedMoney.text);
+    if (received < widget.controller.totalKeranjang) {
+      setState(() {
+        paymentMessage = 'Uang diterima kurang dari total bayar.';
+      });
+      return;
+    }
+
+    setState(() {
+      isSaving = true;
+      paymentMessage = null;
+    });
+
+    try {
+      final transaction = await widget.controller.simpanTransaksi(
+        uangDiterima: received,
+        metodePembayaran: paymentMethod,
+      );
+      widget.onSaved(transaction);
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        paymentMessage = pesanError(error);
+        isSaving = false;
+      });
+    }
+  }
+}
+
+class _PaymentSummary extends StatelessWidget {
+  const _PaymentSummary({required this.controller});
+
+  final KasirController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4FBF7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFD8EBDD)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Total Bayar',
+              style: TextStyle(
+                color: Colors.black54,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              formatRupiah.format(controller.totalKeranjang),
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                color: const Color(0xFF047857),
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${controller.jumlahItem} item dipilih',
+              style: const TextStyle(
+                color: Colors.black54,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentError extends StatelessWidget {
+  const _PaymentError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 18,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

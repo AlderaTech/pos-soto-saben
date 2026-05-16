@@ -1,0 +1,336 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@theme {
+    --font-sans: 'Inter', 'Plus Jakarta Sans', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+@layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
+    body {
+        @apply antialiased;
+        min-width: 0;
+        font-feature-settings:
+            'cv02',
+            'cv03',
+            'cv04',
+            'cv11';
+    }
+
+    ::selection {
+        @apply bg-emerald-200 text-emerald-950;
+    }
+
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    textarea {
+        @apply transition duration-200 ease-out placeholder:text-zinc-400;
+        min-width: 0;
+    }
+
+    input:not([type='checkbox']):not([type='radio']):focus,
+    select:focus,
+    textarea:focus {
+        @apply border-emerald-600 outline-none ring-4 ring-emerald-100;
+    }
+
+    button,
+    a {
+        @apply transition duration-200 ease-out;
+    }
+
+    button:not(:disabled):active,
+    a:active {
+        transform: translateY(1px);
+    }
+
+    button:disabled,
+    input:disabled,
+    select:disabled,
+    textarea:disabled {
+        @apply cursor-not-allowed opacity-60;
+    }
+
+    th {
+        @apply font-semibold;
+    }
+}
+
+@layer components {
+    .permukaan {
+        @apply rounded-lg border border-zinc-200/80 bg-white shadow-sm shadow-zinc-950/5 transition duration-200 ease-out;
+    }
+
+    .permukaan:hover {
+        @apply shadow-md shadow-zinc-950/10;
+    }
+
+    .panel-admin {
+        @apply rounded-lg border border-zinc-200/80 bg-white p-5 shadow-sm shadow-zinc-950/5;
+    }
+
+    .judul-panel {
+        @apply text-base font-semibold tracking-tight text-zinc-950;
+    }
+
+    .teks-redup {
+        @apply text-sm text-zinc-500;
+    }
+
+    .tombol-utama {
+        @apply inline-flex min-w-0 items-center justify-center rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-950/20 hover:-translate-y-0.5 hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200;
+    }
+
+    .tombol-sekunder {
+        @apply inline-flex min-w-0 items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus:outline-none focus:ring-4 focus:ring-zinc-200;
+    }
+
+    .tombol-bahaya {
+        @apply inline-flex min-w-0 items-center justify-center rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-red-950/20 hover:-translate-y-0.5 hover:bg-red-800 focus:outline-none focus:ring-4 focus:ring-red-200;
+    }
+
+    .input-admin {
+        @apply w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
+    }
+
+    .input-admin-ringkas {
+        @apply w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
+    }
+
+    .label-admin {
+        @apply text-sm font-medium text-zinc-700;
+    }
+
+    .field-dengan-bantuan {
+        @apply relative;
+    }
+
+    .label-dengan-bantuan {
+        @apply flex items-center gap-1.5;
+    }
+
+    .tombol-bantuan-field {
+        @apply inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-300 bg-white text-[11px] font-bold leading-none text-zinc-600 shadow-sm shadow-zinc-950/5 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-100;
+    }
+
+    .panel-bantuan-field {
+        @apply absolute left-0 top-6 z-50 w-72 max-w-[calc(100vw-3rem)] rounded-md border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-normal leading-relaxed text-emerald-950 shadow-lg shadow-emerald-950/10;
+    }
+
+    .dialog-admin {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: min(720px, calc(100vw - 2rem));
+        max-height: calc(100vh - 2rem);
+        @apply overflow-y-auto rounded-xl border border-zinc-200 bg-white p-0 text-left shadow-2xl shadow-zinc-950/20;
+    }
+
+    .dialog-admin::backdrop {
+        background: rgba(24, 24, 27, 0.48);
+        backdrop-filter: blur(3px);
+    }
+
+    .dialog-admin-header {
+        @apply flex items-start justify-between gap-4 border-b border-zinc-100 p-5;
+    }
+
+    .dialog-admin-body {
+        @apply p-5;
+    }
+
+    .dialog-admin-footer {
+        @apply flex justify-end gap-2 border-t border-zinc-100 bg-zinc-50 p-4;
+    }
+
+    .pos-menu-card {
+        @apply block cursor-pointer rounded-lg border border-zinc-200 bg-white p-3 transition duration-200 ease-out hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-sm;
+    }
+
+    .pos-menu-card-terpilih {
+        @apply border-emerald-300 bg-emerald-50/50 ring-2 ring-emerald-100;
+    }
+
+    .tabel-bungkus {
+        @apply overflow-x-auto rounded-lg border border-zinc-200 bg-white;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .tabel-admin {
+        @apply min-w-full border-separate border-spacing-0 text-left text-sm;
+    }
+
+    .grafik-dashboard canvas {
+        max-width: 100%;
+    }
+
+    .tabel-admin thead th {
+        @apply border-b border-zinc-200 bg-zinc-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-zinc-500;
+    }
+
+    .tabel-admin tbody td {
+        @apply border-b border-zinc-100 px-4 py-3 align-middle text-zinc-700;
+    }
+
+    .tabel-admin tbody tr {
+        @apply transition-colors duration-150;
+    }
+
+    .tabel-admin tbody tr:hover {
+        @apply bg-emerald-50/40;
+    }
+
+    .tabel-admin tbody tr:last-child td {
+        @apply border-b-0;
+    }
+
+    .badge-status {
+        @apply inline-flex items-center rounded-md border px-2 py-1 text-xs font-semibold;
+    }
+
+    .badge-selesai {
+        @apply border-emerald-200 bg-emerald-50 text-emerald-700;
+    }
+
+    .badge-dibatalkan {
+        @apply border-red-200 bg-red-50 text-red-700;
+    }
+
+    .badge-netral {
+        @apply border-zinc-200 bg-zinc-100 text-zinc-700;
+    }
+
+    .tautan-aksi {
+        @apply font-semibold text-emerald-700 hover:text-emerald-900;
+    }
+
+    .nav-admin {
+        @apply flex w-max items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 lg:w-full;
+    }
+
+    .nav-admin-ikon {
+        @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition duration-200 ease-out;
+    }
+
+    .nav-admin-aktif {
+        @apply bg-emerald-700 text-white shadow-sm shadow-emerald-950/20 hover:bg-emerald-700 hover:text-white;
+    }
+}
+
+@media (max-width: 420px) {
+    .panel-admin {
+        @apply p-3;
+    }
+
+    .permukaan {
+        @apply rounded-md;
+    }
+
+    .judul-panel {
+        @apply text-sm;
+    }
+
+    .teks-redup,
+    .label-admin,
+    .input-admin,
+    .input-admin-ringkas,
+    .tombol-utama,
+    .tombol-sekunder,
+    .tombol-bahaya {
+        @apply text-xs;
+    }
+
+    .input-admin {
+        @apply px-2.5 py-2;
+    }
+
+    .dialog-admin {
+        width: calc(100vw - 0.75rem);
+        max-height: calc(100vh - 0.75rem);
+        @apply rounded-lg;
+    }
+
+    .dialog-admin-header {
+        @apply gap-2 p-3;
+    }
+
+    .dialog-admin-body {
+        @apply p-3;
+    }
+
+    .dialog-admin-footer {
+        @apply flex-col p-3;
+    }
+
+    .dialog-admin-footer .tombol-utama,
+    .dialog-admin-footer .tombol-sekunder,
+    .dialog-admin-footer .tombol-bahaya {
+        @apply w-full;
+    }
+
+    .grafik-dashboard {
+        height: 14rem;
+    }
+
+    .tabel-admin thead th {
+        @apply px-3 py-2 text-[10px];
+    }
+
+    .tabel-admin tbody td {
+        @apply px-3 py-2 text-xs;
+    }
+
+    .badge-status {
+        @apply whitespace-nowrap px-1.5 py-0.5 text-[10px];
+    }
+
+    .pos-menu-card {
+        @apply p-2.5;
+    }
+}
+
+@media (max-width: 340px) {
+    .panel-admin {
+        @apply p-2.5;
+    }
+
+    .tombol-utama,
+    .tombol-sekunder,
+    .tombol-bahaya {
+        @apply w-full px-2.5 py-2;
+        white-space: normal;
+    }
+
+    .nav-admin {
+        @apply gap-2 px-2.5 py-2 text-xs;
+    }
+
+    .nav-admin-ikon {
+        @apply h-6 w-6;
+    }
+
+    .dialog-admin-header {
+        @apply flex-col;
+    }
+
+    .dialog-admin-header [data-modal-close] {
+        @apply w-full;
+    }
+
+    .tabel-admin thead th,
+    .tabel-admin tbody td {
+        @apply px-2 py-2;
+    }
+
+    .badge-status {
+        @apply text-[9px];
+    }
+}
