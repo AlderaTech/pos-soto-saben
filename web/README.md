@@ -4,7 +4,7 @@ Backend, API, dan web admin untuk sistem Point of Sale Soto Saben.
 
 ## Akun Demo
 
-- Admin web: `admin@gmail` / `password`
+- Admin web: `admin@gmail.com` / `password`
 - Kasir mobile: `kasir@gmail.com` / `password`
 
 ## Database
@@ -26,6 +26,8 @@ php artisan serve --host=0.0.0.0 --port=8000
 ```
 
 Web admin tersedia di `http://127.0.0.1:8000/masuk`.
+
+Production web/API tersedia di `https://pos-soto-saben.solvo-tech.site`.
 
 ## API Mobile
 
