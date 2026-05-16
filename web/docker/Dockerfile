@@ -32,6 +32,7 @@ RUN apk add --no-cache \
         curl \
         icu-libs \
         icu-dev \
+        libzip \
         libzip-dev \
         nginx \
         oniguruma-dev \
@@ -56,6 +57,7 @@ COPY --from=assets /app/web/public/build ./public/build
 RUN mkdir -p /opt/pos-seed-storage \
     && if [ -d storage/app/private ]; then cp -a storage/app/private/. /opt/pos-seed-storage/; fi \
     && rm -rf storage/framework/cache/data/* storage/framework/sessions/* storage/framework/views/* storage/logs/* \
+    && rm -f bootstrap/cache/*.php \
     && mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache public
 
