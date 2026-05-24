@@ -109,6 +109,8 @@ jobs:
 
   mobile:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -140,9 +142,39 @@ jobs:
         working-directory: mobile
         run: flutter build apk --release
 
+      - name: Prepare release APK
+        run: |
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk \
+            mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: kasir-soto-saben-apk
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
           if-no-files-found: error
+
+      - name: Publish APK to latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_PATH: mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
+        run: |
+          set -euo pipefail
+
+          git tag -f latest "$GITHUB_SHA"
+          git push --force origin refs/tags/latest
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest \
+              --target "$GITHUB_SHA" \
+              --title "Latest APK" \
+              --notes "Automated APK build for ${GITHUB_SHA}."
+          else
+            gh release create latest \
+              --target "$GITHUB_SHA" \
+              --title "Latest APK" \
+              --notes "Automated APK build for ${GITHUB_SHA}."
+          fi
+
+          gh release upload latest "$APK_PATH" --clobber
