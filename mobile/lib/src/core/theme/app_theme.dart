@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 ThemeData buatTemaAplikasi() {
@@ -13,12 +12,6 @@ ThemeData buatTemaAplikasi() {
     fontFamily: 'Roboto',
     scaffoldBackgroundColor: const Color(0xFFF7F7F4),
     useMaterial3: true,
-    pageTransitionsTheme: const PageTransitionsTheme(
-      builders: {
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-      },
-    ),
     textTheme: const TextTheme(
       headlineMedium: TextStyle(
         fontSize: 24,
