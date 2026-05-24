@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Masuk - POS Soto Saben</title>
-    <link rel="icon" href="{{ asset('favicon.ico') }}">
-    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="icon" href="{{ asset('favicon.ico') }}?v={{ filemtime(public_path('favicon.ico')) }}">
+    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v={{ filemtime(public_path('apple-touch-icon.png')) }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-stone-950 font-sans text-zinc-900">
@@ -14,7 +14,7 @@
         <div class="absolute inset-0 bg-gradient-to-b from-stone-950/45 via-stone-950/20 to-stone-950/60"></div>
         <div class="absolute inset-x-3 top-3 flex items-center justify-between text-white sm:inset-x-6 sm:top-6">
             <div class="flex items-center gap-3">
-                <img src="{{ asset('images/logo-soto-saben.png') }}" alt="Logo Soto Saben" class="h-10 w-10 rounded-lg bg-white object-cover p-1 shadow-lg shadow-stone-950/20">
+                <img src="{{ asset('images/logo-soto-saben.png') }}?v={{ filemtime(public_path('images/logo-soto-saben.png')) }}" alt="Logo Soto Saben" class="h-10 w-10 rounded-lg bg-white object-cover p-1 shadow-lg shadow-stone-950/20">
                 <div>
                     <div class="text-sm font-semibold uppercase tracking-[0.24em]">Soto Saben</div>
                     <div class="mt-1 text-xs text-white/70">Point of Sale Management</div>
@@ -32,7 +32,7 @@
                     <h1 class="text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">Masuk Admin</h1>
                     <p class="mt-2 text-sm leading-6 text-zinc-600">Gunakan akun admin atau pemilik toko.</p>
                 </div>
-                <img src="{{ asset('images/logo-soto-saben.png') }}" alt="Logo Soto Saben" class="h-12 w-12 shrink-0 rounded-lg bg-white object-cover shadow-lg shadow-emerald-900/10 ring-1 ring-zinc-200 transition duration-300 group-hover:scale-105">
+                <img src="{{ asset('images/logo-soto-saben.png') }}?v={{ filemtime(public_path('images/logo-soto-saben.png')) }}" alt="Logo Soto Saben" class="h-12 w-12 shrink-0 rounded-lg bg-white object-cover shadow-lg shadow-emerald-900/10 ring-1 ring-zinc-200 transition duration-300 group-hover:scale-105">
             </div>
 
             @if ($errors->any())

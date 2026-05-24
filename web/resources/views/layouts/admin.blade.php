@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $judul ?? config('app.name') }}</title>
-    <link rel="icon" href="{{ asset('favicon.ico') }}">
-    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="icon" href="{{ asset('favicon.ico') }}?v={{ filemtime(public_path('favicon.ico')) }}">
+    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v={{ filemtime(public_path('apple-touch-icon.png')) }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
@@ -14,7 +14,7 @@
         <aside class="border-b border-zinc-200 bg-white shadow-sm shadow-zinc-950/5 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0">
             <div class="border-b border-zinc-100 p-3 sm:p-4 lg:p-5">
                 <div class="flex items-center gap-3">
-                    <img src="{{ asset('images/logo-soto-saben.png') }}" alt="Logo Soto Saben" class="h-10 w-10 shrink-0 rounded-lg bg-white object-cover p-1 shadow-sm shadow-emerald-950/10 ring-1 ring-zinc-200">
+                    <img src="{{ asset('images/logo-soto-saben.png') }}?v={{ filemtime(public_path('images/logo-soto-saben.png')) }}" alt="Logo Soto Saben" class="h-10 w-10 shrink-0 rounded-lg bg-white object-cover p-1 shadow-sm shadow-emerald-950/10 ring-1 ring-zinc-200">
                     <div class="min-w-0">
                         <div class="truncate text-base font-bold tracking-tight">POS Soto Saben</div>
                         <div class="truncate text-xs font-medium text-zinc-500">Panel admin operasional</div>
