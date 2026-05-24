@@ -1,0 +1,485 @@
+Daftar Tabel dan Kolom POS Soto Saben
+=====================================
+
+Cakupan:
+- Dokumen ini hanya memuat tabel buatan aplikasi dan tabel pengguna.
+- Tabel bawaan Laravel atau library seperti password_reset_tokens, sessions, cache, cache_locks, jobs, job_batches, failed_jobs, dan personal_access_tokens tidak dimasukkan.
+- Tabel riwayat_stok_bahan tidak dimasukkan karena sudah didrop oleh migration.
+
+
+1. pengguna
+-----------
+Deskripsi tabel: Menyimpan akun pengguna sistem, termasuk pemilik, admin, dan kasir.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik pengguna.
+
+- nama
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama pengguna.
+
+- email
+  Tipe data: VARCHAR(255), unique.
+  Deskripsi: Email login pengguna.
+
+- email_verified_at
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu verifikasi email, jika dipakai.
+
+- kata_sandi
+  Tipe data: VARCHAR(255).
+  Deskripsi: Kata sandi pengguna yang disimpan dalam bentuk hash.
+
+- peran
+  Tipe data: ENUM('pemilik', 'admin', 'kasir'), default 'kasir'.
+  Deskripsi: Hak akses pengguna di sistem.
+
+- status_aktif
+  Tipe data: BOOLEAN, default true.
+  Deskripsi: Penanda apakah akun pengguna aktif.
+
+- token_ingat
+  Tipe data: VARCHAR(100), nullable.
+  Deskripsi: Token remember-me untuk sesi login.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu data pengguna dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu data pengguna terakhir diperbarui.
+
+
+2. kategori_menu
+----------------
+Deskripsi tabel: Menyimpan kategori untuk mengelompokkan menu.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik kategori menu.
+
+- nama
+  Tipe data: VARCHAR(255), unique.
+  Deskripsi: Nama kategori menu.
+
+- deskripsi
+  Tipe data: TEXT, nullable.
+  Deskripsi: Deskripsi tambahan kategori menu.
+
+- status_aktif
+  Tipe data: BOOLEAN, default true.
+  Deskripsi: Penanda apakah kategori menu aktif.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu kategori dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu kategori terakhir diperbarui.
+
+
+3. menu
+-------
+Deskripsi tabel: Menyimpan daftar menu yang dijual.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik menu.
+
+- kategori_menu_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke kategori_menu.id, nullable, null on delete.
+  Deskripsi: Kategori menu. Dapat kosong jika kategori dihapus.
+
+- nama
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama menu.
+
+- deskripsi
+  Tipe data: TEXT, nullable.
+  Deskripsi: Deskripsi menu.
+
+- gambar_menu
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Path gambar menu.
+
+- harga_jual
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Harga jual menu.
+
+- stok_menu
+  Tipe data: INT UNSIGNED, default 0.
+  Deskripsi: Jumlah stok menu yang tersedia.
+
+- status_aktif
+  Tipe data: BOOLEAN, default true.
+  Deskripsi: Penanda apakah menu aktif dijual.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu menu dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu menu terakhir diperbarui.
+
+
+4. bahan
+--------
+Deskripsi tabel: Menyimpan daftar bahan yang digunakan dalam resep menu.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik bahan.
+
+- nama
+  Tipe data: VARCHAR(255), unique.
+  Deskripsi: Nama bahan.
+
+- satuan
+  Tipe data: VARCHAR(30).
+  Deskripsi: Satuan bahan, misalnya gram, ml, porsi, atau pcs.
+
+- status_aktif
+  Tipe data: BOOLEAN, default true.
+  Deskripsi: Penanda apakah bahan aktif digunakan.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu bahan dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu bahan terakhir diperbarui.
+
+
+5. resep_menu
+-------------
+Deskripsi tabel: Menyimpan komposisi bahan untuk setiap menu.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik resep menu.
+
+- menu_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke menu.id, cascade on delete.
+  Deskripsi: Menu yang memiliki resep.
+
+- bahan_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke bahan.id, cascade on delete.
+  Deskripsi: Bahan yang digunakan oleh menu.
+
+- jumlah_bahan
+  Tipe data: DECIMAL(12,3).
+  Deskripsi: Jumlah bahan yang dibutuhkan untuk satu menu.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu resep dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu resep terakhir diperbarui.
+
+Constraint:
+- UNIQUE(menu_id, bahan_id)
+  Deskripsi: Satu bahan hanya boleh muncul satu kali untuk menu yang sama.
+
+
+6. transaksi
+------------
+Deskripsi tabel: Menyimpan transaksi penjualan.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik transaksi.
+
+- kode_transaksi
+  Tipe data: VARCHAR(255), unique.
+  Deskripsi: Kode transaksi yang ditampilkan/dicetak.
+
+- pengguna_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke pengguna.id, nullable, null on delete.
+  Deskripsi: Pengguna/kasir yang membuat transaksi.
+
+- nama_kasir
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama kasir pada saat transaksi dibuat, disimpan sebagai snapshot.
+
+- tanggal_transaksi
+  Tipe data: DATETIME.
+  Deskripsi: Tanggal dan waktu transaksi.
+
+- subtotal
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Total harga sebelum diskon.
+
+- diskon
+  Tipe data: DECIMAL(12,2), default 0.
+  Deskripsi: Nominal diskon transaksi.
+
+- total_bayar
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Total akhir yang harus dibayar.
+
+- uang_diterima
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Nominal uang yang diterima dari pelanggan.
+
+- uang_kembali
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Nominal uang kembalian.
+
+- metode_pembayaran
+  Tipe data: ENUM('tunai', 'qris', 'debit'), default 'tunai'.
+  Deskripsi: Metode pembayaran transaksi.
+
+- status
+  Tipe data: ENUM('selesai', 'dibatalkan'), default 'selesai'.
+  Deskripsi: Status transaksi.
+
+- dibatalkan_oleh
+  Tipe data: BIGINT UNSIGNED, foreign key ke pengguna.id, nullable, null on delete.
+  Deskripsi: Pengguna yang membatalkan transaksi.
+
+- dibatalkan_pada
+  Tipe data: DATETIME, nullable.
+  Deskripsi: Waktu transaksi dibatalkan.
+
+- alasan_pembatalan
+  Tipe data: TEXT, nullable.
+  Deskripsi: Alasan pembatalan transaksi.
+
+- catatan
+  Tipe data: TEXT, nullable.
+  Deskripsi: Catatan tambahan transaksi.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu transaksi dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu transaksi terakhir diperbarui.
+
+
+7. rincian_transaksi
+--------------------
+Deskripsi tabel: Menyimpan item menu dalam transaksi.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik rincian transaksi.
+
+- transaksi_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke transaksi.id, cascade on delete.
+  Deskripsi: Transaksi induk.
+
+- menu_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke menu.id, nullable, null on delete.
+  Deskripsi: Menu yang dijual. Dapat kosong jika menu dihapus.
+
+- nama_menu
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama menu pada saat transaksi dibuat, disimpan sebagai snapshot.
+
+- harga_jual
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Harga jual menu pada saat transaksi.
+
+- jumlah
+  Tipe data: INT UNSIGNED.
+  Deskripsi: Jumlah menu yang dibeli.
+
+- subtotal
+  Tipe data: DECIMAL(12,2).
+  Deskripsi: Subtotal rincian, biasanya harga_jual dikali jumlah.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu rincian transaksi dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu rincian transaksi terakhir diperbarui.
+
+
+8. pemakaian_bahan
+------------------
+Deskripsi tabel: Menyimpan catatan bahan yang terpakai dari transaksi.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik pemakaian bahan.
+
+- transaksi_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke transaksi.id, cascade on delete.
+  Deskripsi: Transaksi yang menyebabkan pemakaian bahan.
+
+- rincian_transaksi_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke rincian_transaksi.id, cascade on delete.
+  Deskripsi: Item transaksi yang menyebabkan pemakaian bahan.
+
+- bahan_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke bahan.id, nullable, null on delete.
+  Deskripsi: Bahan yang digunakan. Dapat kosong jika bahan dihapus.
+
+- nama_bahan
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama bahan pada saat transaksi, disimpan sebagai snapshot.
+
+- jumlah_bahan
+  Tipe data: DECIMAL(12,3).
+  Deskripsi: Jumlah bahan yang terpakai.
+
+- satuan
+  Tipe data: VARCHAR(30).
+  Deskripsi: Satuan bahan pada saat transaksi, disimpan sebagai snapshot.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu pemakaian bahan dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu pemakaian bahan terakhir diperbarui.
+
+
+9. riwayat_stok_menu
+--------------------
+Deskripsi tabel: Menyimpan riwayat perubahan stok menu.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik riwayat stok menu.
+
+- menu_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke menu.id, cascade on delete.
+  Deskripsi: Menu yang stoknya berubah.
+
+- pengguna_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke pengguna.id, nullable, null on delete.
+  Deskripsi: Pengguna yang melakukan perubahan stok.
+
+- tipe_pergerakan
+  Tipe data: ENUM('masuk', 'keluar', 'penyesuaian', 'pembatalan').
+  Deskripsi: Jenis perubahan stok.
+
+- jumlah
+  Tipe data: INT.
+  Deskripsi: Jumlah perubahan stok. Dapat bernilai positif atau negatif sesuai konteks.
+
+- stok_sebelum
+  Tipe data: INT.
+  Deskripsi: Nilai stok sebelum perubahan.
+
+- stok_sesudah
+  Tipe data: INT.
+  Deskripsi: Nilai stok setelah perubahan.
+
+- keterangan
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Keterangan perubahan stok.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu riwayat stok dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu riwayat stok terakhir diperbarui.
+
+
+10. pengaturan_toko
+-------------------
+Deskripsi tabel: Menyimpan informasi dan pengaturan dasar toko.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik pengaturan toko.
+
+- nama_toko
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama toko.
+
+- alamat
+  Tipe data: TEXT, nullable.
+  Deskripsi: Alamat toko.
+
+- nomor_telepon
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Nomor telepon toko.
+
+- teks_struk
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Teks tambahan yang dicetak pada struk.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu pengaturan toko dibuat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu pengaturan toko terakhir diperbarui.
+
+
+11. aktivitas_admin
+-------------------
+Deskripsi tabel: Menyimpan audit log aktivitas admin/pemilik.
+
+Kolom:
+- id
+  Tipe data: BIGINT UNSIGNED, primary key, auto increment.
+  Deskripsi: Identitas unik aktivitas admin.
+
+- pengguna_id
+  Tipe data: BIGINT UNSIGNED, foreign key ke pengguna.id, nullable, null on delete.
+  Deskripsi: Pengguna yang melakukan aktivitas.
+
+- nama_pengguna
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Nama pengguna pada saat aktivitas dicatat, disimpan sebagai snapshot.
+
+- aksi
+  Tipe data: VARCHAR(255).
+  Deskripsi: Nama aksi yang dilakukan.
+
+- subjek_tipe
+  Tipe data: VARCHAR(255), nullable.
+  Deskripsi: Tipe entitas yang menjadi objek aktivitas.
+
+- subjek_id
+  Tipe data: BIGINT UNSIGNED, nullable.
+  Deskripsi: ID entitas yang menjadi objek aktivitas.
+
+- deskripsi
+  Tipe data: TEXT.
+  Deskripsi: Deskripsi aktivitas.
+
+- metadata
+  Tipe data: JSON, nullable.
+  Deskripsi: Data tambahan aktivitas dalam format JSON.
+
+- dibuat_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu aktivitas dicatat.
+
+- diperbarui_pada
+  Tipe data: TIMESTAMP, nullable.
+  Deskripsi: Waktu aktivitas terakhir diperbarui.
+
+Index:
+- INDEX(subjek_tipe, subjek_id)
+  Deskripsi: Mempercepat pencarian aktivitas berdasarkan objek aktivitas.
