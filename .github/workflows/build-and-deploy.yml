@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag release untuk APK manual.
+        required: false
+        default: latest
 
 env:
   REGISTRY: ghcr.io
@@ -116,15 +121,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-
-      - name: Render mobile environment
-        run: |
-          printf 'API_BASE_URL=%s\n' "${{ vars.API_BASE_URL }}" > mobile/.env
 
       - name: Install Flutter dependencies
         working-directory: mobile
@@ -138,43 +145,81 @@ jobs:
         working-directory: mobile
         run: flutter test
 
-      - name: Build Android APK
-        working-directory: mobile
-        run: flutter build apk --release
-
-      - name: Prepare release APK
+      - name: Resolve release metadata
+        id: release
+        shell: bash
         run: |
-          cp mobile/build/app/outputs/flutter-apk/app-release.apk \
-            mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG_NAME="${{ inputs.release_tag }}"
+          else
+            TAG_NAME="latest"
+          fi
+
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_name=Kasir Soto Saben APK ${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "production_apk=mobile/build/release-assets/kasir-soto-saben-production-${TAG_NAME}.apk" >> "$GITHUB_OUTPUT"
+          echo "debug_apk=mobile/build/release-assets/kasir-soto-saben-debug-${TAG_NAME}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Build production APK
+        working-directory: mobile
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          printf 'API_BASE_URL=%s\n' "${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}" > .env
+          flutter build apk --release
+          mkdir -p build/release-assets
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "build/release-assets/kasir-soto-saben-production-${{ steps.release.outputs.tag_name }}.apk"
+
+      - name: Build debug endpoint APK
+        working-directory: mobile
+        env:
+          API_BASE_URL_DEBUG: ${{ vars.API_BASE_URL_DEBUG }}
+        run: |
+          set -euo pipefail
+          printf 'API_BASE_URL=%s\n' "${API_BASE_URL_DEBUG:-https://thankful-midge-noble.ngrok-free.app/api}" > .env
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "build/release-assets/kasir-soto-saben-debug-${{ steps.release.outputs.tag_name }}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kasir-soto-saben-apk
-          path: mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
+          name: kasir-soto-saben-apks
+          path: mobile/build/release-assets/*.apk
           if-no-files-found: error
 
-      - name: Publish APK to latest release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          APK_PATH: mobile/build/app/outputs/flutter-apk/kasir-soto-saben-latest.apk
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          RELEASE_NAME: ${{ steps.release.outputs.release_name }}
+          PRODUCTION_APK: ${{ steps.release.outputs.production_apk }}
+          DEBUG_APK: ${{ steps.release.outputs.debug_apk }}
         run: |
           set -euo pipefail
 
-          git tag -f latest "$GITHUB_SHA"
-          git push --force origin refs/tags/latest
+          git tag -f "$TAG_NAME" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$TAG_NAME"
 
-          if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest \
+          NOTES="Automated APK build for ${GITHUB_SHA}.
+
+          Assets:
+          - Production: ${PRODUCTION_APK}
+          - Debug endpoint: ${DEBUG_APK}"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" \
               --target "$GITHUB_SHA" \
-              --title "Latest APK" \
-              --notes "Automated APK build for ${GITHUB_SHA}."
+              --title "$RELEASE_NAME" \
+              --notes "$NOTES"
           else
-            gh release create latest \
+            gh release create "$TAG_NAME" \
               --target "$GITHUB_SHA" \
-              --title "Latest APK" \
-              --notes "Automated APK build for ${GITHUB_SHA}."
+              --title "$RELEASE_NAME" \
+              --notes "$NOTES"
           fi
 
-          gh release upload latest "$APK_PATH" --clobber
+          gh release upload "$TAG_NAME" "$PRODUCTION_APK" "$DEBUG_APK" --clobber
