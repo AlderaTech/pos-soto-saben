@@ -137,6 +137,10 @@ jobs:
         working-directory: mobile
         run: flutter pub get
 
+      - name: Create dotenv asset placeholder
+        working-directory: mobile
+        run: touch .env
+
       - name: Analyze Flutter app
         working-directory: mobile
         run: flutter analyze
