@@ -170,8 +170,9 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          printf 'API_BASE_URL=%s\n' "${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}" > .env
-          flutter build apk --release
+          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}"
+          printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
+          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
           mkdir -p build/release-assets
           cp build/app/outputs/flutter-apk/app-release.apk \
             "build/release-assets/kasir-soto-saben-production-${{ steps.release.outputs.tag_name }}.apk"
@@ -182,8 +183,9 @@ jobs:
           API_BASE_URL_DEBUG: ${{ vars.API_BASE_URL_DEBUG }}
         run: |
           set -euo pipefail
-          printf 'API_BASE_URL=%s\n' "${API_BASE_URL_DEBUG:-https://thankful-midge-noble.ngrok-free.app/api}" > .env
-          flutter build apk --release
+          API_BASE_URL="${API_BASE_URL_DEBUG:-https://thankful-midge-noble.ngrok-free.app/api}"
+          printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
+          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
           cp build/app/outputs/flutter-apk/app-release.apk \
             "build/release-assets/kasir-soto-saben-debug-${{ steps.release.outputs.tag_name }}.apk"
 

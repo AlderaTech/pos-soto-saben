@@ -4,7 +4,7 @@ import 'package:mobile/src/core/config/app_config.dart';
 void main() {
   group('normalisasiBaseUrlApi', () {
     test('menerima domain tanpa path api', () {
-      expect(normalisasiBaseUrlApi('example.com'), 'http://example.com/api');
+      expect(normalisasiBaseUrlApi('example.com'), 'https://example.com/api');
     });
 
     test('menerima domain dengan protocol dan path api', () {
