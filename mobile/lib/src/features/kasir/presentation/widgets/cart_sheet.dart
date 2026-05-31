@@ -6,11 +6,17 @@ import '../controllers/kasir_controller.dart';
 import 'menu_image.dart';
 import 'quantity_control.dart';
 
-Future<bool> showCartSheet(BuildContext context) async {
+Future<bool> showCartSheet(
+  BuildContext context,
+  KasirController controller,
+) async {
   final result = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    builder: (context) => const _CartSheetContent(),
+    builder: (context) => ChangeNotifierProvider<KasirController>.value(
+      value: controller,
+      child: const _CartSheetContent(),
+    ),
   );
 
   return result == true;

@@ -29,15 +29,12 @@ class _KasirPageState extends State<KasirPage> {
       return;
     }
 
-    final continuePayment = await showCartSheet(context);
+    final continuePayment = await showCartSheet(context, controller);
     if (!continuePayment || !mounted) {
       return;
     }
 
-    final transaction = await showPaymentDialog(
-      context,
-      context.read<KasirController>(),
-    );
+    final transaction = await showPaymentDialog(context, controller);
     if (transaction == null || !mounted) {
       return;
     }
@@ -91,6 +88,10 @@ class _KasirPageState extends State<KasirPage> {
         final page = pageIndex == 0
             ? MenuTab(controller: controller)
             : TransactionTab(controller: controller);
+        final initialLoading =
+            controller.sedangMemuat &&
+            controller.daftarMenu.isEmpty &&
+            controller.daftarTransaksi.isEmpty;
 
         return Scaffold(
           appBar: AppBar(
@@ -112,15 +113,26 @@ class _KasirPageState extends State<KasirPage> {
             duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
-            child: controller.sedangMemuat
+            child: initialLoading
                 ? const Center(
                     key: ValueKey('memuat'),
                     child: CircularProgressIndicator(),
                   )
-                : RefreshIndicator(
+                : Stack(
                     key: ValueKey(pageIndex),
-                    onRefresh: controller.muatData,
-                    child: page,
+                    children: [
+                      RefreshIndicator(
+                        onRefresh: controller.muatData,
+                        child: page,
+                      ),
+                      if (controller.sedangMemuat)
+                        const Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                    ],
                   ),
           ),
           bottomNavigationBar: NavigationBar(

@@ -81,7 +81,7 @@ class KasirRemoteDataSource {
       uangKembali: _angkaUang(json['uang_kembali']),
       metodePembayaran: json['metode_pembayaran'] as String? ?? 'tunai',
       status: json['status'] as String,
-      tanggalTransaksi: DateTime.parse(json['tanggal_transaksi'] as String),
+      tanggalTransaksi: tanggalWibDariApi(json['tanggal_transaksi'] as String),
       catatan: json['catatan'] as String?,
       alasanPembatalan: json['alasan_pembatalan'] as String?,
       rincian: rincian is List<dynamic>
@@ -104,4 +104,26 @@ class KasirRemoteDataSource {
   int _angkaUang(Object? nilai) {
     return int.parse((nilai ?? 0).toString().split('.').first);
   }
+}
+
+DateTime tanggalWibDariApi(String nilai) {
+  final parsed = DateTime.parse(nilai);
+  final hasTimezone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(nilai);
+
+  if (!hasTimezone) {
+    return parsed;
+  }
+
+  final wib = parsed.toUtc().add(const Duration(hours: 7));
+
+  return DateTime(
+    wib.year,
+    wib.month,
+    wib.day,
+    wib.hour,
+    wib.minute,
+    wib.second,
+    wib.millisecond,
+    wib.microsecond,
+  );
 }
