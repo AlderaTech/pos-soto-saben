@@ -6,7 +6,7 @@
             <h2 class="judul-panel">Filter Laporan</h2>
             <p class="teks-redup mt-1">Pilih periode untuk melihat dan mengekspor transaksi.</p>
         </div>
-        <form method="get" class="grid gap-3 lg:grid-cols-[180px_150px_150px_180px_auto_auto]">
+        <form method="get" class="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[160px_132px_132px_minmax(150px,1fr)_96px_104px]">
             @if ($mode === 'harian')
                 <label class="label-admin">Tanggal
                     <input name="tanggal" type="date" value="{{ $tanggal }}" placeholder="Pilih tanggal" class="input-admin mt-1 block">
@@ -39,8 +39,8 @@
                     @endforeach
                 </select>
             </label>
-            <button class="tombol-utama">Tampilkan</button>
-            <a href="{{ route('laporan.export', request()->query()) }}" class="tombol-sekunder">Export CSV</a>
+            <button class="tombol-utama h-10 px-3 whitespace-nowrap">Tampilkan</button>
+            <a href="{{ route('laporan.export', request()->query()) }}" class="tombol-sekunder h-10 px-3 whitespace-nowrap">Export CSV</a>
         </form>
     </section>
 

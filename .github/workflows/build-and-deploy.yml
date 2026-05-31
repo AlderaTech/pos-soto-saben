@@ -137,9 +137,15 @@ jobs:
         working-directory: mobile
         run: flutter pub get
 
-      - name: Create dotenv asset placeholder
+      - name: Create local dotenv asset for checks
         working-directory: mobile
-        run: touch .env
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_BASE_URL_SECRET: ${{ secrets.API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          API_BASE_URL="${API_BASE_URL:-${API_BASE_URL_SECRET:-https://pos-soto-saben.solvo-tech.site/api}}"
+          printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
 
       - name: Analyze Flutter app
         working-directory: mobile
@@ -168,9 +174,10 @@ jobs:
         working-directory: mobile
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
+          API_BASE_URL_SECRET: ${{ secrets.API_BASE_URL }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}"
+          API_BASE_URL="${API_BASE_URL:-${API_BASE_URL_SECRET:-https://pos-soto-saben.solvo-tech.site/api}}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
           flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
           mkdir -p build/release-assets
@@ -181,9 +188,10 @@ jobs:
         working-directory: mobile
         env:
           API_BASE_URL_DEBUG: ${{ vars.API_BASE_URL_DEBUG }}
+          API_BASE_URL_DEBUG_SECRET: ${{ secrets.API_BASE_URL_DEBUG }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL_DEBUG:-https://thankful-midge-noble.ngrok-free.app/api}"
+          API_BASE_URL="${API_BASE_URL_DEBUG:-${API_BASE_URL_DEBUG_SECRET:-https://thankful-midge-noble.ngrok-free.app/api}}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
           flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
           cp build/app/outputs/flutter-apk/app-release.apk \

@@ -9,6 +9,7 @@ use App\Models\Pengguna;
 use App\Models\ResepMenu;
 use App\Models\Transaksi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -170,6 +171,7 @@ class PosTest extends TestCase
 
     public function test_api_kasir_dapat_membuat_transaksi_mengurangi_stok_menu_dan_mencatat_pemakaian_bahan(): void
     {
+        $this->travelTo(Carbon::create(2026, 5, 31, 15, 27, 0, 'Asia/Jakarta'));
         $kasir = Pengguna::factory()->create([
             'email' => 'kasir@sotosaben.test',
             'kata_sandi' => Hash::make('password'),
@@ -210,7 +212,15 @@ class PosTest extends TestCase
                 'metode_pembayaran' => 'tunai',
             ])
             ->assertCreated()
-            ->assertJsonPath('message', 'Transaksi berhasil disimpan.');
+            ->assertJsonPath('message', 'Transaksi berhasil disimpan.')
+            ->assertJsonPath('data.kode_transaksi', 'TRX-20260531-0001');
+
+        $transaksi = Transaksi::query()->firstOrFail();
+        $this->assertSame('Asia/Jakarta', config('app.timezone'));
+        $this->assertSame(
+            '2026-05-31 15:27:00',
+            $transaksi->tanggal_transaksi->format('Y-m-d H:i:s'),
+        );
 
         $this->assertSame(3, $menu->refresh()->stok_menu);
         $this->assertDatabaseHas('pemakaian_bahan', [

@@ -6,12 +6,12 @@
             <h2 class="judul-panel">Tambah Kategori</h2>
             <p class="teks-redup mt-1">Kelompokkan menu agar daftar produk lebih mudah dibaca.</p>
         </div>
-        <form method="post" action="{{ route('kategori-menu.simpan') }}" class="grid gap-3 md:grid-cols-4">
+        <form method="post" action="{{ route('kategori-menu.simpan') }}" class="grid items-center gap-3 md:grid-cols-[minmax(160px,1fr)_minmax(180px,2fr)_74px_96px]">
             @csrf
             <input name="nama" placeholder="Nama kategori" class="input-admin" required>
-            <input name="deskripsi" placeholder="Deskripsi kategori" class="input-admin md:col-span-2">
+            <input name="deskripsi" placeholder="Deskripsi kategori" class="input-admin">
             <label class="flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" checked> Aktif</label>
-            <button class="tombol-utama">Simpan</button>
+            <button class="tombol-utama h-10 px-3 whitespace-nowrap">Simpan</button>
         </form>
     </section>
 
