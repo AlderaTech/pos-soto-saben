@@ -117,6 +117,79 @@ class PosTest extends TestCase
             ->assertSee('Soto');
     }
 
+    public function test_pos_mempertahankan_cart_dan_pembayaran_saat_validasi_gagal(): void
+    {
+        $admin = $this->buatAdmin();
+        $menu = Menu::query()->create([
+            'nama' => 'Soto Ayam',
+            'harga_jual' => 15000,
+            'stok_menu' => 10,
+            'status_aktif' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->from('/pos')
+            ->post('/pos', [
+                '_form_id' => 'pos-transaksi',
+                'filter_cari' => 'soto',
+                'filter_kategori' => 'Tanpa Kategori',
+                'jumlah' => [$menu->id => 2],
+                'diskon' => 1000,
+                'uang_diterima' => 10000,
+                'metode_pembayaran' => 'debit',
+                'catatan' => 'Makan di tempat.',
+            ])
+            ->assertRedirect('/pos')
+            ->assertSessionHasErrors('uang_diterima')
+            ->assertSessionHas('_old_input._form_id', 'pos-transaksi')
+            ->assertSessionHas('_old_input.filter_cari', 'soto')
+            ->assertSessionHas('_old_input.filter_kategori', 'Tanpa Kategori')
+            ->assertSessionHas('_old_input.jumlah.'.$menu->id, 2)
+            ->assertSessionHas('_old_input.diskon', 1000)
+            ->assertSessionHas('_old_input.uang_diterima', 10000)
+            ->assertSessionHas('_old_input.metode_pembayaran', 'debit')
+            ->assertSessionHas('_old_input.catatan', 'Makan di tempat.');
+
+        $this->actingAs($admin)
+            ->get('/pos')
+            ->assertOk()
+            ->assertSee('name="filter_cari" value="soto"', false)
+            ->assertSee('value="Tanpa Kategori" selected', false)
+            ->assertSee('name="jumlah['.$menu->id.']"', false)
+            ->assertSee('value="2"', false)
+            ->assertSee('value="1000" data-uang-value', false)
+            ->assertSee('value="10000" data-uang-value', false)
+            ->assertSee('value="debit" selected', false)
+            ->assertSee('Makan di tempat.');
+    }
+
+    public function test_old_input_kategori_hanya_berlaku_untuk_form_yang_gagal(): void
+    {
+        $admin = $this->buatAdmin();
+        $kategori = KategoriMenu::query()->create([
+            'nama' => 'Minuman',
+            'deskripsi' => 'Kategori lama',
+            'status_aktif' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->from('/kategori-menu')
+            ->put(route('kategori-menu.perbarui', $kategori), [
+                '_form_id' => 'kategori-menu.perbarui.'.$kategori->id,
+                'nama' => '',
+                'deskripsi' => 'Deskripsi yang sedang diedit',
+            ])
+            ->assertRedirect('/kategori-menu')
+            ->assertSessionHasErrors('nama')
+            ->assertSessionHas('_old_input._form_id', 'kategori-menu.perbarui.'.$kategori->id);
+
+        $this->actingAs($admin)
+            ->get('/kategori-menu')
+            ->assertOk()
+            ->assertSee('value="Deskripsi yang sedang diedit"', false)
+            ->assertSee('value="" placeholder="Nama kategori" class="input-admin"', false);
+    }
+
     public function test_admin_dapat_menambah_menu_beserta_bahan_per_porsi(): void
     {
         $admin = $this->buatAdmin();

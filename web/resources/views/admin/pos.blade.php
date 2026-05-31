@@ -1,8 +1,11 @@
 @extends('layouts.admin', ['judul' => 'Transaksi POS'])
 
 @section('konten')
+    @php($formAktif = old('_form_id') === 'pos-transaksi')
+
     <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form>
         @csrf
+        <input type="hidden" name="_form_id" value="pos-transaksi">
         <section class="panel-admin h-max">
             <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -12,11 +15,11 @@
                 <span class="badge-status badge-netral">{{ $daftarMenu->count() }} menu aktif</span>
             </div>
             <div class="mb-5 grid gap-3 md:grid-cols-[1fr_220px_auto]">
-                <input type="search" placeholder="Cari menu" class="input-admin" data-pos-filter-cari>
-                <select class="input-admin" data-pos-filter-kategori>
-                    <option value="">Semua kategori</option>
+                <input type="search" name="filter_cari" value="{{ $formAktif ? old('filter_cari') : '' }}" placeholder="Cari menu" class="input-admin" data-pos-filter-cari>
+                <select name="filter_kategori" class="input-admin" data-pos-filter-kategori>
+                    <option value="" @selected(($formAktif ? old('filter_kategori') : '') === '')>Semua kategori</option>
                     @foreach ($menuPerKategori->keys() as $namaKategori)
-                        <option value="{{ $namaKategori }}">{{ $namaKategori }}</option>
+                        <option value="{{ $namaKategori }}" @selected(($formAktif ? old('filter_kategori') : '') === $namaKategori)>{{ $namaKategori }}</option>
                     @endforeach
                 </select>
                 <button type="button" class="tombol-sekunder" data-pos-filter-reset>Reset</button>
@@ -49,7 +52,7 @@
                                         </div>
                                         <div class="flex items-center justify-between gap-3">
                                             <span class="text-xs font-medium text-zinc-500">Jumlah</span>
-                                            <input name="jumlah[{{ $menu->id }}]" type="number" min="0" max="{{ $menu->stok_menu }}" value="0" placeholder="0" class="input-admin-ringkas w-20 text-right" data-pos-jumlah @disabled($menu->stok_menu <= 0)>
+                                            <input name="jumlah[{{ $menu->id }}]" type="number" min="0" max="{{ $menu->stok_menu }}" value="{{ $formAktif ? old('jumlah.'.$menu->id, 0) : 0 }}" placeholder="0" class="input-admin-ringkas w-20 text-right" data-pos-jumlah @disabled($menu->stok_menu <= 0)>
                                         </div>
                                     </div>
                                 </label>
@@ -90,17 +93,23 @@
                     </div>
                 </div>
             </div>
+            @error('rincian')
+                <p class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{{ $message }}</p>
+            @enderror
 
-            <x-field-uang id="diskon-pos" name="diskon" label="Diskon" :value="0" placeholder="Masukkan diskon" class="mt-4 block" />
-            <x-field-uang id="uang-diterima-pos" name="uang_diterima" label="Uang Diterima" placeholder="Masukkan uang diterima" class="mt-4 block" required />
+            <x-field-uang id="diskon-pos" name="diskon" label="Diskon" :value="0" :use-old="$formAktif" placeholder="Masukkan diskon" class="mt-4 block" />
+            <x-field-uang id="uang-diterima-pos" name="uang_diterima" label="Uang Diterima" :use-old="$formAktif" placeholder="Masukkan uang diterima" class="mt-4 block" required />
+            @error('uang_diterima')
+                <p class="mt-2 text-sm font-medium text-red-700">{{ $message }}</p>
+            @enderror
             <label class="label-admin mt-4 block">Metode Pembayaran</label>
             <select name="metode_pembayaran" class="input-admin mt-1">
-                <option value="tunai">Tunai</option>
-                <option value="qris">QRIS</option>
-                <option value="debit">Debit</option>
+                <option value="tunai" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'tunai')>Tunai</option>
+                <option value="qris" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'qris')>QRIS</option>
+                <option value="debit" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'debit')>Debit</option>
             </select>
             <label class="label-admin mt-4 block">Catatan</label>
-            <textarea name="catatan" placeholder="Tambahkan catatan transaksi" class="input-admin mt-1" rows="3"></textarea>
+            <textarea name="catatan" placeholder="Tambahkan catatan transaksi" class="input-admin mt-1" rows="3">{{ $formAktif ? old('catatan') : '' }}</textarea>
             <button class="tombol-utama mt-5 w-full" data-pos-submit>Simpan Transaksi</button>
         </section>
     </form>

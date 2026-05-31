@@ -5,11 +5,12 @@
     'value' => null,
     'placeholder' => '0',
     'required' => false,
+    'useOld' => true,
     'class' => '',
 ])
 
 @php
-    $nilaiAwal = old($name, $value);
+    $nilaiAwal = $useOld ? old($name, $value) : $value;
     $punyaNilaiAwal = ! is_null($nilaiAwal) && $nilaiAwal !== '';
     $nilaiMentah = is_numeric($nilaiAwal) ? (int) $nilaiAwal : (int) preg_replace('/\D/', '', (string) $nilaiAwal);
     $nilaiTampil = $nilaiMentah > 0 ? number_format($nilaiMentah, 0, ',', '.') : '';

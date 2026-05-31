@@ -1,6 +1,8 @@
 @extends('layouts.admin', ['judul' => 'Detail Transaksi'])
 
 @section('konten')
+    @php($formAktif = old('_form_id') === 'transaksi.batalkan.'.$transaksi->id)
+
     <section class="panel-admin print:border-0 print:shadow-none">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -47,8 +49,9 @@
         @if ($transaksi->status !== 'dibatalkan')
             <form method="post" action="{{ route('transaksi.batalkan', $transaksi) }}" class="mt-6 rounded-lg border border-red-200 bg-red-50 p-4 print:hidden" onsubmit="return confirm('Batalkan transaksi ini dan kembalikan stok?')">
                 @csrf
+                <input type="hidden" name="_form_id" value="transaksi.batalkan.{{ $transaksi->id }}">
                 <label class="label-admin block text-red-900">Alasan Pembatalan
-                    <textarea name="alasan_pembatalan" class="input-admin mt-1" rows="3" placeholder="Contoh: pelanggan membatalkan pesanan" required minlength="5"></textarea>
+                    <textarea name="alasan_pembatalan" class="input-admin mt-1" rows="3" placeholder="Contoh: pelanggan membatalkan pesanan" required minlength="5">{{ $formAktif ? old('alasan_pembatalan') : '' }}</textarea>
                 </label>
                 <button class="tombol-bahaya mt-3">Batalkan Transaksi</button>
             </form>

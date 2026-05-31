@@ -2,6 +2,7 @@
 
 @section('konten')
     @php($modalTerbuka = old('modal_terbuka'))
+    @php($formAktif = old('_form_id'))
 
     <section class="panel-admin">
         <div class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
@@ -189,10 +190,11 @@
         </section>
     </div>
 
-    @php($resepTambahMenu = old('resep', []))
+    @php($resepTambahMenu = $formAktif === 'menu.simpan' ? old('resep', []) : [])
     <dialog id="modal-tambah-menu" class="dialog-admin" @if ($modalTerbuka === 'modal-tambah-menu') data-modal-open-on-load @endif>
         <form method="post" action="{{ route('menu.simpan') }}" enctype="multipart/form-data">
             @csrf
+            <input type="hidden" name="_form_id" value="menu.simpan">
             <input type="hidden" name="modal_terbuka" value="modal-tambah-menu">
             <div class="dialog-admin-header">
                 <div>
@@ -203,13 +205,13 @@
             </div>
             <div class="dialog-admin-body grid gap-4 md:grid-cols-2">
                 <label class="label-admin">Nama Menu
-                    <input name="nama" placeholder="Nama menu" class="input-admin mt-1" required>
+                    <input name="nama" value="{{ $formAktif === 'menu.simpan' ? old('nama') : '' }}" placeholder="Nama menu" class="input-admin mt-1" required>
                 </label>
                 <label class="label-admin">Kategori
                     <select name="kategori_menu_id" class="input-admin mt-1">
-                        <option value="">Tanpa kategori</option>
+                        <option value="" @selected(($formAktif === 'menu.simpan' ? old('kategori_menu_id') : '') === '')>Tanpa kategori</option>
                         @foreach ($daftarKategori as $kategori)
-                            <option value="{{ $kategori->id }}">{{ $kategori->nama }}</option>
+                            <option value="{{ $kategori->id }}" @selected((string) ($formAktif === 'menu.simpan' ? old('kategori_menu_id') : '') === (string) $kategori->id)>{{ $kategori->nama }}</option>
                         @endforeach
                     </select>
                 </label>
@@ -218,18 +220,18 @@
                     <input name="gambar_menu" type="file" accept="image/png,image/jpeg,image/webp" class="input-admin mt-1" data-image-input>
                     <span class="mt-1 block text-xs font-normal text-zinc-500">PNG, JPG, atau WebP maksimal 4 MB.</span>
                 </label>
-                <x-field-uang id="harga-jual-tambah" name="harga_jual" label="Harga Jual" placeholder="Harga jual" required />
+                <x-field-uang id="harga-jual-tambah" name="harga_jual" label="Harga Jual" :use-old="$formAktif === 'menu.simpan'" placeholder="Harga jual" required />
                 <div class="label-admin field-dengan-bantuan">
                     <div class="label-dengan-bantuan">
                         <label for="stok-menu-tambah">Stok Menu</label>
                         <button type="button" class="tombol-bantuan-field" data-help-toggle="bantuan-stok-menu-tambah" aria-controls="bantuan-stok-menu-tambah" aria-expanded="false" title="Bantuan Stok Menu">?</button>
                     </div>
                     <p id="bantuan-stok-menu-tambah" class="panel-bantuan-field" hidden>Jumlah porsi atau item menu yang siap dijual. Angka ini otomatis berkurang saat transaksi berhasil.</p>
-                    <input id="stok-menu-tambah" name="stok_menu" type="number" min="0" placeholder="Stok menu" class="input-admin mt-1" required>
+                    <input id="stok-menu-tambah" name="stok_menu" type="number" min="0" value="{{ $formAktif === 'menu.simpan' ? old('stok_menu') : '' }}" placeholder="Stok menu" class="input-admin mt-1" required>
                 </div>
-                <label class="mt-6 flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" checked> Aktif</label>
+                <label class="mt-6 flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($formAktif === 'menu.simpan' ? old('status_aktif') : true)> Aktif</label>
                 <label class="label-admin md:col-span-2">Deskripsi
-                    <textarea name="deskripsi" placeholder="Deskripsi menu" class="input-admin mt-1" rows="3"></textarea>
+                    <textarea name="deskripsi" placeholder="Deskripsi menu" class="input-admin mt-1" rows="3">{{ $formAktif === 'menu.simpan' ? old('deskripsi') : '' }}</textarea>
                 </label>
                 <div class="md:col-span-2 rounded-lg border border-zinc-200">
                     <div class="flex flex-col gap-3 border-b border-zinc-100 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -279,6 +281,7 @@
     <dialog id="modal-tambah-bahan" class="dialog-admin" @if ($modalTerbuka === 'modal-tambah-bahan') data-modal-open-on-load @endif>
         <form method="post" action="{{ route('menu.bahan.simpan') }}">
             @csrf
+            <input type="hidden" name="_form_id" value="menu.bahan.simpan">
             <input type="hidden" name="modal_terbuka" value="modal-tambah-bahan">
             <div class="dialog-admin-header">
                 <div>
@@ -289,12 +292,12 @@
             </div>
             <div class="dialog-admin-body grid gap-4 md:grid-cols-2">
                 <label class="label-admin">Nama Bahan
-                    <input name="nama" placeholder="Nama bahan" class="input-admin mt-1" required>
+                    <input name="nama" value="{{ $formAktif === 'menu.bahan.simpan' ? old('nama') : '' }}" placeholder="Nama bahan" class="input-admin mt-1" required>
                 </label>
                 <label class="label-admin">Satuan
-                    <input name="satuan" placeholder="Satuan" class="input-admin mt-1" required>
+                    <input name="satuan" value="{{ $formAktif === 'menu.bahan.simpan' ? old('satuan') : '' }}" placeholder="Satuan" class="input-admin mt-1" required>
                 </label>
-                <label class="flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" checked> Aktif</label>
+                <label class="flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($formAktif === 'menu.bahan.simpan' ? old('status_aktif') : true)> Aktif</label>
             </div>
             <div class="dialog-admin-footer">
                 <button type="button" class="tombol-sekunder" data-modal-close>Batal</button>
@@ -305,6 +308,7 @@
 
     @foreach ($daftarMenu as $menu)
         @php($modalKelolaMenu = 'modal-kelola-menu-'.$menu->id)
+        @php($formPerbaruiMenu = 'menu.perbarui.'.$menu->id)
         <dialog id="{{ $modalKelolaMenu }}" class="dialog-admin" @if ($modalTerbuka === $modalKelolaMenu) data-modal-open-on-load @endif>
             <div class="dialog-admin-header">
                 <div>
@@ -316,15 +320,16 @@
             <div class="dialog-admin-body space-y-5">
                 <form id="form-menu-{{ $menu->id }}" method="post" action="{{ route('menu.perbarui', $menu) }}" enctype="multipart/form-data" class="grid gap-4 md:grid-cols-2">
                     @csrf @method('put')
+                    <input type="hidden" name="_form_id" value="{{ $formPerbaruiMenu }}">
                     <input type="hidden" name="modal_terbuka" value="{{ $modalKelolaMenu }}">
                     <label class="label-admin">Nama Menu
-                        <input name="nama" value="{{ $menu->nama }}" placeholder="Nama menu" class="input-admin mt-1" required>
+                        <input name="nama" value="{{ $formAktif === $formPerbaruiMenu ? old('nama') : $menu->nama }}" placeholder="Nama menu" class="input-admin mt-1" required>
                     </label>
                     <label class="label-admin">Kategori
                         <select name="kategori_menu_id" class="input-admin mt-1">
-                            <option value="">Tanpa kategori</option>
+                            <option value="" @selected((string) ($formAktif === $formPerbaruiMenu ? old('kategori_menu_id') : $menu->kategori_menu_id) === '')>Tanpa kategori</option>
                             @foreach ($daftarKategori as $kategori)
-                                <option value="{{ $kategori->id }}" @selected($menu->kategori_menu_id === $kategori->id)>{{ $kategori->nama }}</option>
+                                <option value="{{ $kategori->id }}" @selected((string) ($formAktif === $formPerbaruiMenu ? old('kategori_menu_id') : $menu->kategori_menu_id) === (string) $kategori->id)>{{ $kategori->nama }}</option>
                             @endforeach
                         </select>
                     </label>
@@ -342,18 +347,18 @@
                             </div>
                         </div>
                     </label>
-                    <x-field-uang id="harga-jual-{{ $menu->id }}" name="harga_jual" label="Harga Jual" :value="$menu->harga_jual" placeholder="Harga jual" required />
+                    <x-field-uang id="harga-jual-{{ $menu->id }}" name="harga_jual" label="Harga Jual" :value="$menu->harga_jual" :use-old="$formAktif === $formPerbaruiMenu" placeholder="Harga jual" required />
                     <div class="label-admin field-dengan-bantuan">
                         <div class="label-dengan-bantuan">
                             <label for="stok-menu-{{ $menu->id }}">Stok Menu</label>
                             <button type="button" class="tombol-bantuan-field" data-help-toggle="bantuan-stok-menu-{{ $menu->id }}" aria-controls="bantuan-stok-menu-{{ $menu->id }}" aria-expanded="false" title="Bantuan Stok Menu">?</button>
                         </div>
                         <p id="bantuan-stok-menu-{{ $menu->id }}" class="panel-bantuan-field" hidden>Jumlah porsi atau item menu yang siap dijual. Angka ini otomatis berkurang saat transaksi berhasil.</p>
-                        <input id="stok-menu-{{ $menu->id }}" name="stok_menu" type="number" min="0" value="{{ $menu->stok_menu }}" placeholder="Stok menu" class="input-admin mt-1" required>
+                        <input id="stok-menu-{{ $menu->id }}" name="stok_menu" type="number" min="0" value="{{ $formAktif === $formPerbaruiMenu ? old('stok_menu') : $menu->stok_menu }}" placeholder="Stok menu" class="input-admin mt-1" required>
                     </div>
-                    <label class="mt-6 flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($menu->status_aktif)> Aktif</label>
+                    <label class="mt-6 flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($formAktif === $formPerbaruiMenu ? old('status_aktif') : $menu->status_aktif)> Aktif</label>
                     <label class="label-admin md:col-span-2">Deskripsi
-                        <textarea name="deskripsi" placeholder="Deskripsi menu" class="input-admin mt-1" rows="3">{{ $menu->deskripsi }}</textarea>
+                        <textarea name="deskripsi" placeholder="Deskripsi menu" class="input-admin mt-1" rows="3">{{ $formAktif === $formPerbaruiMenu ? old('deskripsi') : $menu->deskripsi }}</textarea>
                     </label>
                 </form>
 
@@ -363,22 +368,25 @@
                         <p class="mt-1 text-xs text-zinc-500">Tambah bahan dan jumlah pemakaian untuk menu ini.</p>
                     </div>
                     <div class="space-y-4 p-4">
+                        @php($formTambahResep = 'menu.resep.simpan.'.$menu->id)
                         <form method="post" action="{{ route('menu.resep.simpan') }}" class="grid gap-3 md:grid-cols-[1fr_160px_auto]">
                             @csrf
+                            <input type="hidden" name="_form_id" value="{{ $formTambahResep }}">
                             <input type="hidden" name="modal_terbuka" value="{{ $modalKelolaMenu }}">
                             <input type="hidden" name="menu_id" value="{{ $menu->id }}">
                             <select name="bahan_id" class="input-admin" required>
-                                <option value="">Pilih bahan</option>
+                                <option value="" @selected(($formAktif === $formTambahResep ? old('bahan_id') : '') === '')>Pilih bahan</option>
                                 @foreach ($daftarBahanAktif as $bahan)
-                                    <option value="{{ $bahan->id }}">{{ $bahan->nama }} ({{ $bahan->satuan }})</option>
+                                    <option value="{{ $bahan->id }}" @selected((string) ($formAktif === $formTambahResep ? old('bahan_id') : '') === (string) $bahan->id)>{{ $bahan->nama }} ({{ $bahan->satuan }})</option>
                                 @endforeach
                             </select>
-                            <input name="jumlah_bahan" type="number" step="0.001" min="0.001" placeholder="Jumlah" class="input-admin" required>
+                            <input name="jumlah_bahan" type="number" step="0.001" min="0.001" value="{{ $formAktif === $formTambahResep ? old('jumlah_bahan') : '' }}" placeholder="Jumlah" class="input-admin" required>
                             <button class="tombol-utama">Tambah</button>
                         </form>
 
                         <div class="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
                             @forelse ($menu->resep as $resep)
+                                @php($formPerbaruiResep = 'menu.resep.perbarui.'.$resep->id)
                                 <div class="grid gap-3 p-3 md:grid-cols-[1fr_160px_auto] md:items-center">
                                     <div>
                                         <div class="font-semibold text-zinc-950">{{ $resep->bahan->nama }}</div>
@@ -386,10 +394,11 @@
                                     </div>
                                     <form id="resep-menu-{{ $resep->id }}" method="post" action="{{ route('menu.resep.simpan') }}">
                                         @csrf
+                                        <input type="hidden" name="_form_id" value="{{ $formPerbaruiResep }}">
                                         <input type="hidden" name="modal_terbuka" value="{{ $modalKelolaMenu }}">
                                         <input type="hidden" name="menu_id" value="{{ $menu->id }}">
                                         <input type="hidden" name="bahan_id" value="{{ $resep->bahan_id }}">
-                                        <input name="jumlah_bahan" type="number" step="0.001" min="0.001" value="{{ $resep->jumlah_bahan }}" placeholder="Jumlah" class="input-admin-ringkas">
+                                        <input name="jumlah_bahan" type="number" step="0.001" min="0.001" value="{{ $formAktif === $formPerbaruiResep ? old('jumlah_bahan') : $resep->jumlah_bahan }}" placeholder="Jumlah" class="input-admin-ringkas">
                                     </form>
                                     <div class="flex justify-end gap-2">
                                         <button form="resep-menu-{{ $resep->id }}" class="tombol-sekunder">Simpan</button>
@@ -415,9 +424,11 @@
 
     @foreach ($daftarBahan as $bahan)
         @php($modalEditBahan = 'modal-edit-bahan-'.$bahan->id)
+        @php($formPerbaruiBahan = 'menu.bahan.perbarui.'.$bahan->id)
         <dialog id="{{ $modalEditBahan }}" class="dialog-admin" @if ($modalTerbuka === $modalEditBahan) data-modal-open-on-load @endif>
             <form method="post" action="{{ route('menu.bahan.perbarui', $bahan) }}">
                 @csrf @method('put')
+                <input type="hidden" name="_form_id" value="{{ $formPerbaruiBahan }}">
                 <input type="hidden" name="modal_terbuka" value="{{ $modalEditBahan }}">
                 <div class="dialog-admin-header">
                     <div>
@@ -428,12 +439,12 @@
                 </div>
                 <div class="dialog-admin-body grid gap-4 md:grid-cols-2">
                     <label class="label-admin">Nama Bahan
-                        <input name="nama" value="{{ $bahan->nama }}" placeholder="Nama bahan" class="input-admin mt-1" required>
+                        <input name="nama" value="{{ $formAktif === $formPerbaruiBahan ? old('nama') : $bahan->nama }}" placeholder="Nama bahan" class="input-admin mt-1" required>
                     </label>
                     <label class="label-admin">Satuan
-                        <input name="satuan" value="{{ $bahan->satuan }}" placeholder="Satuan" class="input-admin mt-1" required>
+                        <input name="satuan" value="{{ $formAktif === $formPerbaruiBahan ? old('satuan') : $bahan->satuan }}" placeholder="Satuan" class="input-admin mt-1" required>
                     </label>
-                    <label class="flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($bahan->status_aktif)> Aktif</label>
+                    <label class="flex items-center gap-2 text-sm font-medium text-zinc-700"><input type="checkbox" name="status_aktif" value="1" @checked($formAktif === $formPerbaruiBahan ? old('status_aktif') : $bahan->status_aktif)> Aktif</label>
                 </div>
                 <div class="dialog-admin-footer">
                     <button type="button" class="tombol-sekunder" data-modal-close>Batal</button>
