@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../../core/error/api_exception.dart';
 import '../../domain/entities/pesanan_online.dart';
-import '../../domain/entities/pembayaran_qris_duitku.dart';
+import '../../domain/entities/pembayaran_duitku.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../../domain/repositories/pesanan_online_repository.dart';
 
@@ -20,7 +20,7 @@ class PesananOnlineController extends ChangeNotifier {
     StatusPesananOnline.diterima: _DaftarPesanan(),
   };
   final Set<int> _aksiBerjalan = {};
-  final Map<int, PembayaranQrisDuitku> _pembayaranQrisAktif = {};
+  final Map<int, PembayaranDuitku> _pembayaranDuitkuAktif = {};
   var _disposed = false;
   var _refreshSequence = 0;
 
@@ -191,43 +191,48 @@ class PesananOnlineController extends ChangeNotifier {
     }
   }
 
-  Future<PembayaranQrisDuitku> mulaiPembayaranQris(PesananOnline order) async {
-    if (order.pembayaranAktif?.pending == true &&
-        order.pembayaranAktif?.qris != true) {
-      throw StateError(
-        'Checkout Duitku pelanggan masih aktif. Tunggu pembayaran selesai sebelum memilih metode lain.',
-      );
-    }
+  Future<PembayaranDuitku> mulaiPembayaranDigital(PesananOnline order) async {
     if (!_mulaiAksi(order.id)) {
       throw StateError('Pesanan sedang diproses. Coba lagi sebentar.');
     }
     final repository = _repository;
     try {
-      if (repository is! PesananOnlineRepositoryDenganQris) {
-        throw StateError('Pembayaran QRIS Duitku belum tersedia.');
+      if (repository is! PesananOnlineRepositoryDenganDuitku) {
+        throw StateError('Pembayaran Duitku belum tersedia.');
       }
-      final qrisRepository = repository as PesananOnlineRepositoryDenganQris;
-      final aktif = _pembayaranQrisAktif[order.id];
+      final duitkuRepository =
+          repository as PesananOnlineRepositoryDenganDuitku;
+      var aktif = _pembayaranDuitkuAktif[order.id];
+      final ringkasanAktif = order.pembayaranAktif;
+      if (aktif == null && ringkasanAktif?.pending == true) {
+        aktif = PembayaranDuitku(
+          id: ringkasanAktif!.id,
+          status: ringkasanAktif.status,
+          merchantOrderId: '',
+          amount: order.totalBayar,
+          expiresAt: ringkasanAktif.expiresAt,
+          metode: ringkasanAktif.metode,
+          paymentUrl: ringkasanAktif.paymentUrl,
+        );
+      }
       if (aktif?.menunggu == true || aktif?.berhasil == true) {
-        PembayaranQrisDuitku? terbaru;
+        PembayaranDuitku? terbaru;
         try {
           terbaru = await periksaPembayaranDuitku(order.id, aktif!);
         } catch (_) {
-          if (aktif!.memilikiInstruksiPembayaran) return aktif;
+          if (aktif!.menunggu || aktif.berhasil) return aktif;
         }
         final checkedPayment = terbaru;
         if (checkedPayment?.berhasil == true) return checkedPayment!;
-        if (checkedPayment != null &&
-            checkedPayment.menunggu &&
-            checkedPayment.memilikiInstruksiPembayaran) {
+        if (checkedPayment?.menunggu == true) {
           return checkedPayment;
         }
       }
-      final payment = await qrisRepository.mulaiPembayaranQrisPesanan(
+      final payment = await duitkuRepository.mulaiPembayaranDigitalPesanan(
         token: _token,
         id: order.id,
       );
-      _pembayaranQrisAktif[order.id] = payment;
+      _pembayaranDuitkuAktif[order.id] = payment;
       _notify();
       return payment;
     } finally {
@@ -235,36 +240,36 @@ class PesananOnlineController extends ChangeNotifier {
     }
   }
 
-  Future<PembayaranQrisDuitku> periksaPembayaranDuitku(
+  Future<PembayaranDuitku> periksaPembayaranDuitku(
     int orderId,
-    PembayaranQrisDuitku pembayaran,
+    PembayaranDuitku pembayaran,
   ) async {
     final repository = _repository;
-    if (repository is! PesananOnlineRepositoryDenganQris) {
-      throw StateError('Pembayaran QRIS Duitku belum tersedia.');
+    if (repository is! PesananOnlineRepositoryDenganDuitku) {
+      throw StateError('Pembayaran Duitku belum tersedia.');
     }
-    final qrisRepository = repository as PesananOnlineRepositoryDenganQris;
-    final payment = await qrisRepository.periksaPembayaranDuitku(
+    final duitkuRepository = repository as PesananOnlineRepositoryDenganDuitku;
+    final payment = await duitkuRepository.periksaPembayaranDuitku(
       token: _token,
       pembayaran: pembayaran,
     );
     if (payment.menunggu || payment.berhasil) {
-      _pembayaranQrisAktif[orderId] = payment;
+      _pembayaranDuitkuAktif[orderId] = payment;
     } else {
-      _pembayaranQrisAktif.remove(orderId);
+      _pembayaranDuitkuAktif.remove(orderId);
     }
     _notify();
     return payment;
   }
 
-  Future<TransaksiKasir> selesaikanPembayaranQris(
+  Future<TransaksiKasir> selesaikanPembayaranDuitku(
     int orderId,
-    PembayaranQrisDuitku payment,
+    PembayaranDuitku payment,
   ) async {
     if (!payment.berhasil || payment.transaksi == null) {
-      throw StateError('Duitku belum mengonfirmasi pembayaran QRIS.');
+      throw StateError('Duitku belum mengonfirmasi pembayaran.');
     }
-    _pembayaranQrisAktif.remove(orderId);
+    _pembayaranDuitkuAktif.remove(orderId);
     _hapus(StatusPesananOnline.diterima, orderId);
     _notify();
     await muat(StatusPesananOnline.diterima);
@@ -272,7 +277,7 @@ class PesananOnlineController extends ChangeNotifier {
   }
 
   bool _pesananMemilikiPembayaranAktif(PesananOnline order) {
-    final cached = _pembayaranQrisAktif[order.id];
+    final cached = _pembayaranDuitkuAktif[order.id];
     return order.pembayaranAktif?.pending == true ||
         cached?.menunggu == true ||
         cached?.berhasil == true;

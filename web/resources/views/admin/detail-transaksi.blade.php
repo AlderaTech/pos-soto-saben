@@ -2,6 +2,8 @@
 
 @section('konten')
     @php($formAktif = old('_form_id') === 'transaksi.batalkan.'.$transaksi->id)
+    @php($pembayaranDigitalSukses = $transaksi->pembayaranDuitku?->status === 'paid' || ($transaksi->pesananOnline?->pembayaranDuitku?->contains('status', 'paid') ?? false))
+    @php($pembayaranDigitalMenunggu = $transaksi->pembayaranDuitku?->status === 'pending')
 
     @if (session()->has('pos_attempt_clear_key'))
         <span hidden data-pos-attempt-clear-key="{{ session('pos_attempt_clear_key') }}" data-pos-cashier-id="{{ auth()->id() }}"></span>
@@ -45,8 +47,8 @@
                             <h3 id="ringkasan-transaksi" class="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-500">Kode transaksi</h3>
                             <p class="mt-1 break-all text-lg font-bold tracking-tight text-zinc-950">{{ $transaksi->kode_transaksi }}</p>
                         </div>
-                        <span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : 'badge-dibatalkan' }}">
-                            {{ ucfirst($transaksi->status) }}
+                        <span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : ($transaksi->status === 'menunggu_pembayaran' ? 'badge-netral' : 'badge-dibatalkan') }}">
+                            {{ ucfirst(str_replace('_', ' ', $transaksi->status)) }}
                         </span>
                     </div>
 
@@ -61,7 +63,8 @@
                         </div>
                         <div>
                             <dt class="text-xs font-medium text-zinc-500">Metode pembayaran</dt>
-                            <dd class="mt-1 font-semibold uppercase text-zinc-900">{{ $transaksi->metode_pembayaran }}</dd>
+                            @php($labelMetode = match ($transaksi->metode_pembayaran) { 'tunai' => 'Tunai', 'qris', 'duitku' => 'Pembayaran Digital', 'debit' => 'Pembayaran Digital', default => ucfirst($transaksi->metode_pembayaran) })
+                            <dd class="mt-1 font-semibold text-zinc-900">{{ $labelMetode }}</dd>
                         </div>
                         @if ($transaksi->status === 'dibatalkan')
                             <div>
@@ -147,8 +150,18 @@
             </div>
         </article>
 
-        @if ($transaksi->status !== 'dibatalkan')
-            <form method="post" action="{{ route('transaksi.batalkan', $transaksi) }}" class="rounded-2xl border border-red-200 bg-red-50/70 p-4 sm:p-5 print:hidden" onsubmit="return confirm('Batalkan transaksi ini dan kembalikan stok?')">
+        @if ($pembayaranDigitalSukses && $transaksi->status !== 'dibatalkan')
+            <aside class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-950 print:hidden">
+                Pembayaran digital sudah berhasil. Proses pengembalian dana melalui Duitku sebelum membatalkan transaksi ini.
+            </aside>
+        @elseif ($pembayaranDigitalMenunggu && $transaksi->status !== 'dibatalkan')
+            <aside class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-950 print:hidden">
+                <p class="font-semibold">Pembayaran masih aktif di Duitku</p>
+                <p class="mt-1 leading-relaxed">Transaksi ini belum dapat dibatalkan karena checkout masih bisa dibayar. Status transaksi dan stok akan diperbarui setelah Duitku mengonfirmasi pembayaran berhasil, gagal, atau kedaluwarsa.</p>
+                <a href="{{ route('pos', ['pembayaran' => $transaksi->pembayaranDuitku->id]) }}" class="tombol-sekunder mt-3 min-h-10">Periksa status pembayaran</a>
+            </aside>
+        @elseif ($transaksi->status !== 'dibatalkan')
+            <form method="post" action="{{ route('transaksi.batalkan', $transaksi) }}" class="rounded-2xl border border-red-200 bg-red-50/70 p-4 sm:p-5 print:hidden" data-confirm-title="Batalkan transaksi {{ $transaksi->kode_transaksi }}?" data-confirm-text="Stok akan dikembalikan setelah transaksi ini berhasil dibatalkan." data-confirm-button="Batalkan transaksi" data-confirm-variant="danger">
                 @csrf
                 <input type="hidden" name="_form_id" value="transaksi.batalkan.{{ $transaksi->id }}">
                 <div class="flex items-start gap-3">
@@ -166,6 +179,9 @@
                             <textarea id="alasan-pembatalan" name="alasan_pembatalan" class="input-admin mt-2 border-red-200 focus:border-red-400 focus:ring-red-100" rows="3" placeholder="Tuliskan alasan pembatalan" required minlength="5" maxlength="1000" aria-describedby="alasan-pembatalan-bantuan{{ $formAktif && $errors->has('alasan_pembatalan') ? ' alasan-pembatalan-error' : '' }}" @if ($formAktif && $errors->has('alasan_pembatalan')) aria-invalid="true" @endif>{{ $formAktif ? old('alasan_pembatalan') : '' }}</textarea>
                             @if ($formAktif && $errors->has('alasan_pembatalan'))
                                 <p id="alasan-pembatalan-error" class="mt-1 text-sm font-medium text-red-800" role="alert">{{ $errors->first('alasan_pembatalan') }}</p>
+                            @endif
+                            @if ($formAktif && $errors->has('transaksi'))
+                                <p class="mt-1 text-sm font-medium text-red-800" role="alert">{{ $errors->first('transaksi') }}</p>
                             @endif
                         </div>
                         <button type="submit" class="tombol-bahaya mt-4 min-h-10 w-full sm:w-auto">Batalkan Transaksi</button>

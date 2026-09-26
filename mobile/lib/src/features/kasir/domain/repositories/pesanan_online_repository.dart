@@ -1,5 +1,5 @@
 import '../entities/pesanan_online.dart';
-import '../entities/pembayaran_qris_duitku.dart';
+import '../entities/pembayaran_duitku.dart';
 import '../entities/transaksi_kasir.dart';
 
 abstract interface class PesananOnlineRepository {
@@ -28,14 +28,14 @@ abstract interface class PesananOnlineRepository {
   });
 }
 
-abstract interface class PesananOnlineRepositoryDenganQris {
-  Future<PembayaranQrisDuitku> mulaiPembayaranQrisPesanan({
+abstract interface class PesananOnlineRepositoryDenganDuitku {
+  Future<PembayaranDuitku> mulaiPembayaranDigitalPesanan({
     required String token,
     required int id,
   });
 
-  Future<PembayaranQrisDuitku> periksaPembayaranDuitku({
+  Future<PembayaranDuitku> periksaPembayaranDuitku({
     required String token,
-    required PembayaranQrisDuitku pembayaran,
+    required PembayaranDuitku pembayaran,
   });
 }

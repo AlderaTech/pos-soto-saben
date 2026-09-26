@@ -48,9 +48,7 @@
                     <select id="laporan-metode" name="metode_pembayaran" class="input-admin">
                         <option value="semua" @selected($filter['metode_pembayaran'] === 'semua')>Semua metode</option>
                         <option value="tunai" @selected($filter['metode_pembayaran'] === 'tunai')>Tunai</option>
-                        <option value="qris" @selected($filter['metode_pembayaran'] === 'qris')>QRIS</option>
-                        <option value="debit" @selected($filter['metode_pembayaran'] === 'debit')>Debit</option>
-                        <option value="duitku" @selected($filter['metode_pembayaran'] === 'duitku')>Duitku</option>
+                        <option value="digital" @selected($filter['metode_pembayaran'] === 'digital')>Pembayaran Digital</option>
                     </select>
                 </div>
                 <div class="min-w-0">
@@ -128,14 +126,14 @@
                 <thead><tr><th scope="col">Kode transaksi</th><th scope="col">Tanggal dan waktu</th><th scope="col">Kasir</th><th scope="col">Metode pembayaran</th><th scope="col" class="text-right">Total dibayar</th><th scope="col">Status</th></tr></thead>
                 <tbody>
                 @forelse ($daftarTransaksi as $transaksi)
-                    @php($labelMetode = ['tunai' => 'Tunai', 'qris' => 'QRIS', 'debit' => 'Debit', 'duitku' => 'Duitku'][$transaksi->metode_pembayaran] ?? ucfirst($transaksi->metode_pembayaran))
+                    @php($labelMetode = $transaksi->metode_pembayaran === 'tunai' ? 'Tunai' : (in_array($transaksi->metode_pembayaran, ['qris', 'duitku', 'debit'], true) ? 'Pembayaran Digital' : ucfirst($transaksi->metode_pembayaran)))
                     <tr>
                         <td class="whitespace-nowrap font-semibold text-zinc-950">{{ $transaksi->kode_transaksi }}</td>
                         <td class="whitespace-nowrap">{{ $transaksi->tanggal_transaksi->format('d/m/Y H:i') }}</td>
                         <td>{{ $transaksi->nama_kasir }}</td>
                         <td>{{ $labelMetode }}</td>
                         <td class="whitespace-nowrap text-right font-semibold text-zinc-950">Rp {{ number_format($transaksi->total_bayar, 0, ',', '.') }}</td>
-                        <td><span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : 'badge-dibatalkan' }}">{{ ucfirst($transaksi->status) }}</span></td>
+                        <td><span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : ($transaksi->status === 'menunggu_pembayaran' ? 'badge-netral' : 'badge-dibatalkan') }}">{{ ucfirst(str_replace('_', ' ', $transaksi->status)) }}</span></td>
                     </tr>
                 @empty
                     <tr>

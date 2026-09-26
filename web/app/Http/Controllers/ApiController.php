@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Layanan\LayananTransaksi;
-use App\Layanan\LayananPembayaranDuitku;
-use App\Layanan\KonflikPembayaranQrisKasir;
+use App\Services\TransaksiService;
+use App\Services\PembayaranDuitkuService;
+use App\Services\KonflikPembayaranQrisKasir;
 use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\Pengguna;
@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
-class PengendaliApi extends Controller
+class ApiController extends Controller
 {
     public function masuk(Request $request): JsonResponse
     {
@@ -176,7 +176,7 @@ class PengendaliApi extends Controller
         ]);
     }
 
-    public function simpanTransaksi(Request $request, LayananTransaksi $layananTransaksi): JsonResponse
+    public function simpanTransaksi(Request $request, TransaksiService $layananTransaksi): JsonResponse
     {
         $data = $request->validate([
             'rincian' => ['required', 'array', 'min:1'],
@@ -184,7 +184,7 @@ class PengendaliApi extends Controller
             'rincian.*.jumlah' => ['required', 'integer', 'min:1'],
             'uang_diterima' => ['required', 'numeric', 'min:0'],
             'diskon' => ['nullable', 'numeric', 'min:0'],
-            'metode_pembayaran' => ['required', Rule::in(['tunai', 'debit'])],
+            'metode_pembayaran' => ['required', Rule::in(['tunai'])],
             'catatan' => ['nullable', 'string'],
             'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
         ]);
@@ -213,7 +213,7 @@ class PengendaliApi extends Controller
         ], $transaksi->wasRecentlyCreated ? 201 : 200);
     }
 
-    public function simpanTransaksiQris(Request $request, LayananPembayaranDuitku $layanan): JsonResponse
+    public function simpanTransaksiQris(Request $request, PembayaranDuitkuService $layanan): JsonResponse
     {
         $data = $request->validate([
             'rincian' => ['required', 'array', 'min:1'],
@@ -258,6 +258,55 @@ class PengendaliApi extends Controller
                     'kode_transaksi' => $transaksi->kode_transaksi,
                     'total_bayar' => (float) $transaksi->total_bayar,
                     'status' => $transaksi->status,
+                ] : null,
+            ],
+        ], 201);
+    }
+
+    public function simpanTransaksiPop(Request $request, PembayaranDuitkuService $layanan): JsonResponse
+    {
+        $data = $request->validate([
+            'rincian' => ['required', 'array', 'min:1'],
+            'rincian.*.menu_id' => ['required', 'integer', 'exists:menu,id'],
+            'rincian.*.jumlah' => ['required', 'integer', 'min:1'],
+            'uang_diterima' => ['required', 'numeric', 'in:0'],
+            'diskon' => ['nullable', 'numeric', 'min:0'],
+            'catatan' => ['nullable', 'string'],
+            'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
+        ]);
+
+        try {
+            $pembayaran = $layanan->buatPopKasir(
+                $data['rincian'],
+                (float) ($data['diskon'] ?? 0),
+                $request->user(),
+                $data['idempotency_key'],
+                $data['catatan'] ?? null,
+            );
+        } catch (KonflikPembayaranQrisKasir $exception) {
+            return response()->json([
+                'code' => $exception->errorCode,
+                'message' => $exception->getMessage(),
+                'payment_id' => $exception->paymentId,
+            ], 409);
+        }
+
+        return response()->json([
+            'message' => 'Checkout Duitku dibuat. Transaksi akan selesai setelah pembayaran terkonfirmasi.',
+            'data' => [
+                'id' => $pembayaran->id,
+                'metode' => $pembayaran->metode,
+                'status' => $pembayaran->status === 'paid' ? 'success' : $pembayaran->status,
+                'merchant_order_id' => $pembayaran->merchant_order_id,
+                'reference' => $pembayaran->reference,
+                'payment_url' => $pembayaran->payment_url,
+                'amount' => (float) $pembayaran->amount,
+                'expires_at' => $pembayaran->expires_at?->toIso8601String(),
+                'transaksi' => $pembayaran->transaksi ? [
+                    'id' => $pembayaran->transaksi->id,
+                    'kode_transaksi' => $pembayaran->transaksi->kode_transaksi,
+                    'total_bayar' => (float) $pembayaran->transaksi->total_bayar,
+                    'status' => $pembayaran->transaksi->status,
                 ] : null,
             ],
         ], 201);

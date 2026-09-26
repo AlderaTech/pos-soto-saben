@@ -1,7 +1,7 @@
 import '../../../../core/network/api_client.dart';
 import '../../domain/entities/menu_kasir.dart';
 import '../../domain/entities/halaman_data.dart';
-import '../../domain/entities/pembayaran_qris_duitku.dart';
+import '../../domain/entities/pembayaran_duitku.dart';
 import '../../domain/entities/rincian_kirim.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 
@@ -134,13 +134,13 @@ class KasirRemoteDataSource {
     return _transaksiDariJson(data['data'] as Map<String, dynamic>);
   }
 
-  Future<PembayaranQrisDuitku> mulaiPembayaranQris({
+  Future<PembayaranDuitku> mulaiPembayaranDigital({
     required String token,
     required List<RincianKirim> rincian,
     required String idempotencyKey,
   }) async {
     final response = await _client.postJson(
-      '/transaksi/qris',
+      '/transaksi/pop',
       token: token,
       data: {
         'rincian': rincian
@@ -150,14 +150,14 @@ class KasirRemoteDataSource {
         'diskon': 0,
         'idempotency_key': idempotencyKey,
       },
-      pesanFallback: 'QRIS Duitku gagal dibuat.',
+      pesanFallback: 'Checkout Duitku gagal dibuat.',
     );
     return _pembayaranDariJson(_map(response['data']));
   }
 
-  Future<PembayaranQrisDuitku> periksaPembayaranDuitku({
+  Future<PembayaranDuitku> periksaPembayaranDuitku({
     required String token,
-    required PembayaranQrisDuitku pembayaran,
+    required PembayaranDuitku pembayaran,
   }) async {
     final response = await _client.getJson(
       '/pembayaran-duitku/${pembayaran.id}/status',
@@ -166,13 +166,13 @@ class KasirRemoteDataSource {
     return _pembayaranDariJson(_map(response['data']), fallback: pembayaran);
   }
 
-  PembayaranQrisDuitku _pembayaranDariJson(
+  PembayaranDuitku _pembayaranDariJson(
     Map<String, dynamic> json, {
-    PembayaranQrisDuitku? fallback,
+    PembayaranDuitku? fallback,
   }) {
     final rawTransaction = json['transaksi'];
     final rawExpiresAt = json['expires_at'];
-    return PembayaranQrisDuitku(
+    return PembayaranDuitku(
       id: json['id'] == null ? fallback?.id ?? 0 : _angkaUang(json['id']),
       status: json['status']?.toString() ?? fallback?.status ?? 'pending',
       merchantOrderId:
@@ -180,6 +180,7 @@ class KasirRemoteDataSource {
           fallback?.merchantOrderId ??
           '',
       reference: json['reference']?.toString() ?? fallback?.reference,
+      metode: json['metode']?.toString() ?? fallback?.metode,
       qrString: json['qr_string']?.toString() ?? fallback?.qrString,
       paymentUrl: json['payment_url']?.toString() ?? fallback?.paymentUrl,
       amount: json['amount'] == null

@@ -1,5 +1,6 @@
 import Chart from 'chart.js/auto';
 import QRCode from 'qrcode';
+import Swal from 'sweetalert2';
 
 const formatRupiah = (nilai) =>
     new Intl.NumberFormat('id-ID', {
@@ -80,6 +81,19 @@ const initHapusPercobaanPosTerkonfirmasi = () => {
     }
 };
 
+const initRekeyPercobaanPos = () => {
+    const marker = document.querySelector('[data-pos-attempt-rekey-from]');
+    if (!marker) return;
+
+    const attempt = bacaPercobaanPos(marker.dataset.posCashierId);
+    if (!attempt || attempt.idempotency_key !== marker.dataset.posAttemptRekeyFrom) return;
+
+    attempt.idempotency_key = marker.dataset.posAttemptRekeyTo;
+    attempt.payment_id = marker.dataset.posAttemptRekeyPaymentId;
+    delete attempt.blocked_payment_id;
+    simpanPercobaanPos(marker.dataset.posCashierId, attempt);
+};
+
 const formatAngkaIndonesia = (nilai) => {
     const digit = hanyaDigit(nilai);
 
@@ -114,6 +128,79 @@ const initFieldUang = () => {
             inputTampil.value || (field.dataset.uangHasValue === '1' ? inputNilai.value : ''),
         );
         inputNilai.value = hanyaDigit(inputNilai.value) || '0';
+    });
+};
+
+const initSweetAlertAdmin = () => {
+    const toastMarker = document.querySelector('[data-admin-toast]');
+    const toastMessage = toastMarker?.dataset.adminToast?.trim();
+
+    if (toastMessage) {
+        const Toast = Swal.mixin({
+            toast: true,
+            position: 'top-end',
+            iconColor: '#047857',
+            showConfirmButton: false,
+            showCloseButton: true,
+            timer: 5000,
+            timerProgressBar: true,
+            didOpen: (toast) => {
+                toast.addEventListener('mouseenter', Swal.stopTimer);
+                toast.addEventListener('mouseleave', Swal.resumeTimer);
+            },
+        });
+
+        toastMarker.hidden = true;
+        Toast.fire({
+            icon: 'success',
+            title: toastMessage,
+        });
+    }
+
+    document.querySelectorAll('form[data-confirm-title]').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            if (form.dataset.confirmApproved === 'true') {
+                delete form.dataset.confirmApproved;
+                return;
+            }
+
+            event.preventDefault();
+            if (form.dataset.confirmPending === 'true') return;
+            form.dataset.confirmPending = 'true';
+
+            const isDanger = form.dataset.confirmVariant === 'danger';
+            const submitter = event.submitter;
+            let result;
+            try {
+                result = await Swal.fire({
+                    target: form.closest('dialog[open]') || document.body,
+                    title: form.dataset.confirmTitle || 'Konfirmasi tindakan',
+                    text: form.dataset.confirmText || 'Lanjutkan tindakan ini?',
+                    icon: isDanger ? 'warning' : 'question',
+                    showCancelButton: true,
+                    focusCancel: true,
+                    reverseButtons: true,
+                    confirmButtonText: form.dataset.confirmButton || 'Lanjutkan',
+                    cancelButtonText: 'Batal',
+                    confirmButtonColor: isDanger ? '#dc2626' : '#047857',
+                    cancelButtonColor: '#71717a',
+                });
+            } catch {
+                return;
+            } finally {
+                form.dataset.confirmPending = 'false';
+            }
+
+            if (!result.isConfirmed) return;
+
+            form.dataset.confirmApproved = 'true';
+            if ((submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement)
+                && submitter.form === form) {
+                form.requestSubmit(submitter);
+            } else {
+                form.requestSubmit();
+            }
+        });
     });
 };
 
@@ -337,12 +424,12 @@ const initRingkasanPos = () => {
         } else {
             terpilih.forEach((item) => {
                 const baris = document.createElement('div');
-                baris.className = 'flex items-center justify-between gap-3 text-sm';
+                baris.className = 'grid w-full grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-x-2.5 text-sm';
                 const nama = document.createElement('span');
                 nama.className = 'min-w-0 truncate text-zinc-700';
                 nama.textContent = item.nama + ' × ' + item.jumlah;
                 const nilai = document.createElement('span');
-                nilai.className = 'shrink-0 font-semibold text-zinc-950';
+                nilai.className = 'whitespace-nowrap text-right font-semibold text-zinc-950';
                 nilai.textContent = formatRupiah(item.harga * item.jumlah);
                 const hapus = document.createElement('button');
                 hapus.type = 'button';
@@ -566,12 +653,33 @@ const initRingkasanPos = () => {
     }
 
     const panelPembayaran = document.querySelector('[data-pos-payment]');
+    if (attemptSnapshot) {
+        const pembayaranTersimpan = [...document.querySelectorAll('[data-pos-committed-payment-id]')]
+            .some((marker) => {
+                const paymentId = String(marker.dataset.posCommittedPaymentId || '');
+                let paymentKeys = [];
+                try {
+                    paymentKeys = JSON.parse(marker.dataset.posCommittedPaymentKeys || '[]');
+                } catch {
+                    paymentKeys = [];
+                }
+                if (!Array.isArray(paymentKeys)) paymentKeys = [];
+
+                return (paymentId && paymentId === String(attemptSnapshot.payment_id || ''))
+                    || paymentKeys.includes(attemptSnapshot.idempotency_key);
+            });
+        if (pembayaranTersimpan) {
+            hapusPercobaanPos(cashierId);
+            attemptSnapshot = null;
+        }
+    }
+
     if (attemptSnapshot && panelPembayaran) {
         const paymentId = String(panelPembayaran.dataset.posPaymentId || '');
         const paymentKey = String(panelPembayaran.dataset.posPaymentKey || '');
-        const isSameAttempt = attemptSnapshot.metode_pembayaran === 'qris'
-            && paymentKey
-            && paymentKey === attemptSnapshot.idempotency_key;
+        const isSameAttempt = ['qris', 'duitku'].includes(attemptSnapshot.metode_pembayaran)
+            && ((paymentKey && paymentKey === attemptSnapshot.idempotency_key)
+                || (paymentId && paymentId === String(attemptSnapshot.payment_id || '')));
         if (isSameAttempt) {
             attemptSnapshot.payment_id = paymentId;
             simpanPercobaanPos(cashierId, attemptSnapshot);
@@ -579,16 +687,10 @@ const initRingkasanPos = () => {
                 hapusPercobaanPos(cashierId);
                 attemptSnapshot = null;
             }
-        } else if (paymentId) {
-            attemptSnapshot.blocked_payment_id = paymentId;
-            if (['success', 'failed', 'expired'].includes(panelPembayaran.dataset.status)) {
-                delete attemptSnapshot.blocked_payment_id;
-            }
-            simpanPercobaanPos(cashierId, attemptSnapshot);
         }
     }
 
-    const paymentToRecover = attemptSnapshot?.payment_id || attemptSnapshot?.blocked_payment_id;
+    const paymentToRecover = attemptSnapshot?.payment_id;
     if (paymentToRecover && !panelPembayaran) {
         const urlStatus = new URL(window.location.href);
         urlStatus.searchParams.set('pembayaran', String(paymentToRecover));
@@ -616,6 +718,7 @@ const initRingkasanPos = () => {
             });
         });
         if (metodePembayaran && attemptSnapshot.metode_pembayaran) {
+            if (attemptSnapshot.metode_pembayaran === 'qris') attemptSnapshot.metode_pembayaran = 'duitku';
             metodePembayaran.value = attemptSnapshot.metode_pembayaran;
         }
         const pulihkanUang = (name, value) => {
@@ -716,7 +819,6 @@ const initRingkasanPos = () => {
                 stok: item.stok,
             })),
             payment_id: attemptSnapshot?.payment_id || null,
-            blocked_payment_id: attemptSnapshot?.blocked_payment_id || null,
         };
         navigator.locks.request(`soto-saben-pos-submit:${cashierId}`, { mode: 'exclusive' }, () => {
             const attemptTersimpan = bacaPercobaanPos(cashierId);
@@ -740,7 +842,7 @@ const initRingkasanPos = () => {
             form.setAttribute('aria-busy', 'true');
             if (tombolSubmit) {
                 tombolSubmit.disabled = true;
-                if (labelSubmit) labelSubmit.textContent = metodePembayaran?.value === 'qris' ? 'Membuat QRIS…' : 'Menyimpan transaksi…';
+                if (labelSubmit) labelSubmit.textContent = metodePembayaran?.value === 'duitku' ? 'Membuka checkout Duitku…' : 'Menyimpan transaksi…';
             }
             if (statusSubmit) statusSubmit.textContent = 'Transaksi sedang disimpan.';
             form.submit();
@@ -780,16 +882,20 @@ const initPembayaranPos = () => {
         const inputTampil = pembungkusTunai?.querySelector('[data-uang-display]');
         const inputNilai = pembungkusTunai?.querySelector('[data-uang-value]');
         const labelSubmit = form.querySelector('[data-pos-submit-label]');
+        const bantuanTunai = form.querySelector('[data-pos-payment-help-cash]');
+        const bantuanDigital = form.querySelector('[data-pos-payment-help-digital]');
 
         const sinkronkanMetode = () => {
-            const qris = metode?.value === 'qris';
-            pembungkusTunai?.classList.toggle('hidden', qris);
-            if (inputTampil) inputTampil.required = !qris;
-            if (qris && inputNilai instanceof HTMLInputElement) {
+            const digital = metode?.value === 'duitku';
+            pembungkusTunai?.classList.toggle('hidden', digital);
+            bantuanTunai?.classList.toggle('hidden', digital);
+            bantuanDigital?.classList.toggle('hidden', !digital);
+            if (inputTampil) inputTampil.required = !digital;
+            if (digital && inputNilai instanceof HTMLInputElement) {
                 inputNilai.value = '0';
                 inputNilai.dispatchEvent(new Event('input', { bubbles: true }));
             }
-            if (labelSubmit) labelSubmit.textContent = qris ? 'Buat QRIS' : 'Simpan Transaksi';
+            if (labelSubmit) labelSubmit.textContent = digital ? 'Pilih Metode Pembayaran' : 'Simpan Transaksi';
         };
 
         metode?.addEventListener('change', sinkronkanMetode);
@@ -800,13 +906,15 @@ const initPembayaranPos = () => {
     if (!panel) return;
 
     const statusUrl = panel.dataset.statusUrl;
-    const canvas = panel.querySelector('[data-pos-payment-qr]');
-    const pesanQr = panel.querySelector('[data-pos-payment-qr-message]');
     const badge = panel.querySelector('[data-pos-payment-badge]');
     const judul = panel.querySelector('#judul-pembayaran-pos');
     const pesan = panel.querySelector('[data-pos-payment-message]');
     const tombolMuatUlang = panel.querySelector('[data-pos-payment-refresh]');
-    const tautanPos = panel.querySelector('a[href]');
+    const tautanCheckout = panel.querySelector('[data-pos-payment-checkout]');
+    const tindakanMenunggu = panel.querySelector('[data-pos-payment-pending-actions]');
+    const catatanPembatalan = panel.querySelector('[data-pos-payment-cancel-note]');
+    const lanjutKePos = panel.querySelector('[data-pos-payment-continue-wrap]');
+    const tautanPos = panel.querySelector('[data-pos-payment-continue]');
     let statusSaatIni = panel.dataset.status || 'pending';
     let polling = null;
     let sedangMemeriksa = false;
@@ -824,38 +932,23 @@ const initPembayaranPos = () => {
             }
             if (judul) judul.textContent = 'Pembayaran berhasil';
             if (pesan) pesan.textContent = 'Pembayaran telah dikonfirmasi Duitku dan transaksi tersimpan.';
-            if (tautanPos) tautanPos.textContent = 'Lanjutkan ke POS';
+            if (tautanPos) tautanPos.textContent = 'Transaksi baru';
         } else if (status === 'failed' || status === 'expired') {
-            const kedaluwarsa = status === 'expired';
             if (badge) {
-                badge.textContent = kedaluwarsa ? 'QRIS kedaluwarsa' : 'Pembayaran gagal';
+                badge.textContent = status === 'expired' ? 'Pembayaran kedaluwarsa' : 'Pembayaran gagal';
                 badge.className = 'rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-zinc-800';
             }
-            if (judul) judul.textContent = kedaluwarsa ? 'QRIS kedaluwarsa' : 'Pembayaran gagal';
-            if (pesan) pesan.textContent = 'Pembayaran tidak selesai. Pastikan status ini sebelum melanjutkan transaksi.';
+            if (judul) judul.textContent = status === 'expired' ? 'Pembayaran kedaluwarsa' : 'Pembayaran gagal';
+            if (pesan) pesan.textContent = 'Pembayaran digital tidak selesai dan transaksi telah dibatalkan. Anda dapat mencoba transaksi kembali.';
             if (tautanPos) tautanPos.textContent = 'Kembali ke POS';
         }
         if (statusTerminal(status)) {
             window.clearInterval(polling);
-            canvas?.parentElement?.classList.add('hidden');
-            if (tombolMuatUlang) tombolMuatUlang.classList.add('hidden');
+            tindakanMenunggu?.classList.add('hidden');
+            catatanPembatalan?.classList.add('hidden');
+            lanjutKePos?.classList.remove('hidden');
         }
     };
-
-    if (canvas instanceof HTMLCanvasElement && panel.dataset.qrString) {
-        QRCode.toCanvas(canvas, panel.dataset.qrString, {
-            errorCorrectionLevel: 'M',
-            margin: 2,
-            width: 420,
-            color: { dark: '#10261c', light: '#ffffff' },
-        }).then(() => {
-            if (pesanQr) pesanQr.textContent = 'QRIS siap dipindai.';
-        }).catch(() => {
-            if (pesanQr) pesanQr.textContent = 'QR belum dapat ditampilkan. Muat ulang halaman untuk mencoba kembali.';
-        });
-    } else if (pesanQr) {
-        pesanQr.textContent = 'QRIS belum tersedia. Perbarui halaman atau hubungi administrator.';
-    }
 
     const periksaStatus = async () => {
         if (!statusUrl || sedangMemeriksa || statusTerminal(statusSaatIni)) return;
@@ -872,7 +965,7 @@ const initPembayaranPos = () => {
             if (statusTerminal(status)) tampilkanStatus(status);
             else if (pesan) pesan.textContent = 'Menunggu konfirmasi Duitku. Status diperiksa otomatis.';
         } catch {
-            if (pesan) pesan.textContent = 'Status belum dapat diperbarui. QR tetap dapat dipindai; kami akan mencoba kembali.';
+            if (pesan) pesan.textContent = 'Status belum dapat diperbarui. Kami akan mencoba kembali secara otomatis.';
         } finally {
             sedangMemeriksa = false;
         }
@@ -1558,6 +1651,8 @@ const initMenuQr = () => {
 
 document.addEventListener('DOMContentLoaded', () => {
     initHapusPercobaanPosTerkonfirmasi();
+    initRekeyPercobaanPos();
+    initSweetAlertAdmin();
     initGrafikDashboard();
     initModalAdmin();
     initFieldUang();

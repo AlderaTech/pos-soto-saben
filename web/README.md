@@ -71,6 +71,7 @@ Endpoint utama:
 - `GET /api/menu`
 - `GET /api/transaksi`
 - `POST /api/transaksi`
+- `POST /api/transaksi/pop` (checkout Duitku POP untuk transaksi kasir)
 - `POST /api/transaksi/qris`
 - `GET /api/transaksi/{id}/struk`
 - `GET /api/pesanan-online`
@@ -78,9 +79,12 @@ Endpoint utama:
 - `POST /api/pesanan-online/{id}/tolak`
 - `POST /api/pesanan-online/{id}/batalkan`
 - `POST /api/pesanan-online/{id}/bayar`
+- `POST /api/pesanan-online/{id}/bayar-pop` (checkout Duitku POP untuk pesanan online)
 - `POST /api/pesanan-online/{id}/bayar-qris`
 - `GET /api/pembayaran-duitku/{id}/status`
 
 Response memakai key standar seperti `message`, `data`, `errors`, dan `token`; isi pesan/value menggunakan bahasa Indonesia.
+
+Aplikasi kasir mobile menggunakan Duitku POP untuk pembayaran digital. Endpoint QRIS lama tetap tersedia untuk memeriksa invoice QRIS yang dibuat oleh versi sebelumnya.
 
 Pelanggan membuka `/pesan` tanpa akun dan mengisi email untuk pembayaran Duitku. Kasir tetap menghubungi pelanggan untuk verifikasi manual sebelum menerima pesanan; pesanan yang sudah diterima dapat dibayar online lewat Duitku atau langsung di kedai.

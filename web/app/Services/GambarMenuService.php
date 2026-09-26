@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use Illuminate\Http\File;
 use Illuminate\Http\UploadedFile;
@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
-class PengelolaGambarMenu
+class GambarMenuService
 {
     private const DIREKTORI_PUBLIC = 'menu';
 

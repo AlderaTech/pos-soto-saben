@@ -5,7 +5,7 @@ import '../../../../core/utils/currency_input.dart';
 import '../../../../core/widgets/field_uang.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/kasir_controller.dart';
-import 'dialog_pembayaran_qris.dart';
+import 'dialog_pembayaran_duitku.dart';
 
 Future<TransaksiKasir?> showPaymentDialog(
   BuildContext context,
@@ -121,7 +121,7 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
               _PaymentError(message: paymentMessage!),
             ],
             const SizedBox(height: 14),
-            if (paymentMethod != 'qris')
+            if (paymentMethod != 'duitku')
               FieldUang(
                 controller: widget.receivedMoney,
                 labelText: 'Uang Diterima',
@@ -143,8 +143,10 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                 ),
                 items: const [
                   DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
-                  DropdownMenuItem(value: 'qris', child: Text('QRIS')),
-                  DropdownMenuItem(value: 'debit', child: Text('Debit')),
+                  DropdownMenuItem(
+                    value: 'duitku',
+                    child: Text('Pembayaran Digital'),
+                  ),
                 ],
                 onChanged: isSaving || attemptPending
                     ? null
@@ -163,14 +165,9 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                     icon: Icon(Icons.payments_outlined),
                   ),
                   ButtonSegment(
-                    value: 'qris',
-                    label: Text('QRIS'),
-                    icon: Icon(Icons.qr_code_2),
-                  ),
-                  ButtonSegment(
-                    value: 'debit',
-                    label: Text('Debit'),
-                    icon: Icon(Icons.credit_card),
+                    value: 'duitku',
+                    label: Text('Digital'),
+                    icon: Icon(Icons.open_in_browser),
                   ),
                 ],
                 selected: {paymentMethod},
@@ -203,8 +200,8 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                   : Text(
                       attemptPending
                           ? 'Coba lagi dengan metode ini'
-                          : paymentMethod == 'qris'
-                          ? 'Buat QRIS'
+                          : paymentMethod == 'duitku'
+                          ? 'Lanjut ke Duitku'
                           : 'Simpan',
                     ),
             ),
@@ -216,15 +213,15 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
 
   Future<void> _save() async {
     if (widget.controller.keranjang.isEmpty &&
-        !(paymentMethod == 'qris' &&
-            widget.controller.qrisKasirDapatDilanjutkan)) {
+        !(paymentMethod == 'duitku' &&
+            widget.controller.pembayaranDigitalKasirDapatDilanjutkan)) {
       setState(() {
         paymentMessage = 'Keranjang kosong. Tambahkan menu sebelum membayar.';
       });
       return;
     }
     final received = nilaiInputUang(widget.receivedMoney.text);
-    if (paymentMethod != 'qris' &&
+    if (paymentMethod != 'duitku' &&
         received < widget.controller.totalKeranjang) {
       setState(() {
         paymentMessage = 'Uang diterima kurang dari total bayar.';
@@ -238,21 +235,22 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
     });
 
     try {
-      if (paymentMethod == 'qris' &&
-          widget.controller.qrisKonflikTunaiDapatDilanjutkan) {
-        final payment = await widget.controller.ambilQrisKonflikTunai();
+      if (paymentMethod == 'duitku' &&
+          widget.controller.pembayaranDigitalKonflikTunaiDapatDilanjutkan) {
+        final payment = await widget.controller
+            .ambilPembayaranDigitalKonflikTunai();
         if (!mounted) return;
         if (payment.kedaluwarsa || payment.gagal) {
           setState(() {
             paymentMethod =
                 widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
             paymentMessage =
-                'QRIS sebelumnya sudah tidak aktif. Keranjang dan pembayaran kasir tetap tersimpan; coba kembali dengan nominal yang sama.';
+                'Pembayaran sebelumnya sudah tidak aktif. Periksa transaksi kasir sebelum mencoba kembali.';
             isSaving = false;
           });
           return;
         }
-        final completed = await tampilkanDialogPembayaranQris(
+        final completed = await tampilkanDialogPembayaranDuitku(
           context,
           pembayaran: payment,
           periksaStatus: widget.controller.periksaPembayaranDuitku,
@@ -260,34 +258,36 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
         if (!mounted) return;
         if (completed == null) {
           final conflictStillActive =
-              widget.controller.qrisKonflikTunaiDapatDilanjutkan;
+              widget.controller.pembayaranDigitalKonflikTunaiDapatDilanjutkan;
           setState(() {
             if (!conflictStillActive) {
               paymentMethod =
                   widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
             }
             paymentMessage = conflictStillActive
-                ? 'QRIS tetap aktif. Keranjang dan pembayaran kasir tersimpan; buka kembali pembayaran untuk melanjutkan QRIS ini.'
-                : 'QRIS sudah tidak aktif. Keranjang dan percobaan pembayaran kasir tetap tersimpan; coba kembali dengan nominal yang sama.';
+                ? 'Checkout Duitku tetap aktif. Keranjang dan pembayaran kasir tersimpan; buka kembali untuk melanjutkan pembayaran.'
+                : 'Pembayaran Duitku sudah tidak aktif. Keranjang dan percobaan kasir tetap tersimpan.';
             isSaving = false;
           });
           return;
         }
-        await widget.controller.tandaiQrisKonflikTunaiSelesai(completed);
+        await widget.controller.tandaiPembayaranDigitalKonflikTunaiSelesai(
+          completed,
+        );
         setState(() {
           paymentMethod =
               widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
           paymentMessage =
-              'QRIS telah terverifikasi. Keranjang dan pembayaran kasir tetap tersimpan; periksa transaksi sebelum melanjutkan.';
+              'Status Duitku telah diverifikasi. Keranjang dan pembayaran kasir tetap tersimpan; periksa transaksi sebelum melanjutkan.';
           isSaving = false;
         });
         return;
       }
 
-      if (paymentMethod == 'qris') {
-        final payment = await widget.controller.mulaiPembayaranQris();
+      if (paymentMethod == 'duitku') {
+        final payment = await widget.controller.mulaiPembayaranDigital();
         if (!mounted) return;
-        final completed = await tampilkanDialogPembayaranQris(
+        final completed = await tampilkanDialogPembayaranDuitku(
           context,
           pembayaran: payment,
           periksaStatus: widget.controller.periksaPembayaranDuitku,
@@ -296,12 +296,12 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
         if (completed == null) {
           setState(() {
             paymentMessage =
-                'Dialog QRIS ditutup. Jika pembayaran masih menunggu, keranjang tetap dikunci sampai statusnya terkonfirmasi atau kedaluwarsa.';
+                'Checkout ditutup. Jika pembayaran masih menunggu, keranjang tetap terkunci sampai statusnya terkonfirmasi atau kedaluwarsa.';
             isSaving = false;
           });
           return;
         }
-        final transaction = await widget.controller.selesaikanPembayaranQris(
+        final transaction = await widget.controller.selesaikanPembayaranDuitku(
           completed,
         );
         widget.onSaved(transaction);
@@ -321,13 +321,16 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
       if (!mounted) return;
       setState(() {
         if (error is ApiException &&
-            error.code == 'pending_qris_payment' &&
+            (error.code == 'pending_digital_payment' ||
+                error.code == 'pending_qris_payment') &&
             error.paymentId != null) {
-          paymentMethod = 'qris';
+          paymentMethod = 'duitku';
         }
         paymentMessage =
-            error is ApiException && error.code == 'pending_qris_payment'
-            ? 'Ada QRIS aktif pada sesi kasir ini. Buka QRIS untuk memeriksa atau melanjutkan invoice tersebut; keranjang dan percobaan pembayaran kasir tetap tersimpan.'
+            error is ApiException &&
+                (error.code == 'pending_digital_payment' ||
+                    error.code == 'pending_qris_payment')
+            ? 'Ada checkout Duitku yang masih aktif di sesi kasir ini. Buka pembayaran digital untuk memeriksa atau melanjutkannya; keranjang tetap tersimpan.'
             : pesanError(error);
         isSaving = false;
       });

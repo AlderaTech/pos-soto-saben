@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use App\Models\Menu;
 use App\Models\PembayaranDuitku;
@@ -14,7 +14,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-class LayananTransaksi
+class TransaksiService
 {
     /**
      * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
@@ -27,20 +27,21 @@ class LayananTransaksi
         Pengguna $pengguna,
         string $idempotencyKey,
         ?string $catatan = null,
+        bool $izinkanPembayaranMenunggu = false,
     ): Transaksi {
         if (! preg_match('/\A[a-f0-9]{32}\z/', $idempotencyKey)) {
             throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi harus berupa 32 karakter heksadesimal lowercase.']);
         }
-        if (! in_array($metodePembayaran, ['tunai', 'debit'], true)) {
-            throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi hanya berlaku untuk transaksi kasir tunai atau debit.']);
+        if ($metodePembayaran !== 'tunai') {
+            throw ValidationException::withMessages(['metode_pembayaran' => 'Transaksi langsung di kasir hanya mendukung pembayaran tunai.']);
         }
 
         $requestHash = $this->hashPermintaanTransaksi($rincian, $uangDiterima, $metodePembayaran, $diskon, $catatan);
 
         try {
-            return DB::transaction(function () use ($rincian, $uangDiterima, $metodePembayaran, $diskon, $pengguna, $catatan, $idempotencyKey, $requestHash): Transaksi {
-                if ($pengguna && in_array($metodePembayaran, ['tunai', 'debit'], true)) {
-                    // Serialize payment-method changes against both retries and new cashier QRIS attempts.
+            return DB::transaction(function () use ($rincian, $uangDiterima, $metodePembayaran, $diskon, $pengguna, $catatan, $idempotencyKey, $requestHash, $izinkanPembayaranMenunggu): Transaksi {
+                if ($pengguna && $metodePembayaran === 'tunai') {
+                    // Serialize payment-method changes against pending digital checkout attempts.
                     Pengguna::query()->lockForUpdate()->findOrFail($pengguna->id);
                 }
 
@@ -52,15 +53,15 @@ class LayananTransaksi
                     return $this->transaksiIdempotenYangSama($existing, $requestHash);
                 }
 
-                if ($pengguna && in_array($metodePembayaran, ['tunai', 'debit'], true)) {
-                    $pembayaranQrisMenunggu = PembayaranDuitku::query()
+                if (! $izinkanPembayaranMenunggu && $pengguna && $metodePembayaran === 'tunai') {
+                    $pembayaranDigitalMenunggu = PembayaranDuitku::query()
                         ->where('status', 'pending')
                         ->where('jenis', 'transaksi')
                         ->whereHas('transaksi', fn ($query) => $query->where('pengguna_id', $pengguna->id))
                         ->orderBy('id')
                         ->first(['id']);
-                    if ($pembayaranQrisMenunggu) {
-                        throw new KonflikPembayaranQrisKasir((int) $pembayaranQrisMenunggu->id);
+                    if ($pembayaranDigitalMenunggu) {
+                        throw new KonflikPembayaranQrisKasir((int) $pembayaranDigitalMenunggu->id);
                     }
                 }
 
@@ -225,13 +226,30 @@ class LayananTransaksi
     }
 
     /**
-     * Membuat transaksi QRIS yang stoknya langsung direservasi, tetapi belum dihitung sebagai penjualan.
+     * Membuat transaksi pembayaran digital yang stoknya langsung direservasi, tetapi belum dihitung sebagai penjualan.
      *
      * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
      */
     public function buatMenungguQris(array $rincian, float $diskon, ?Pengguna $pengguna, ?string $catatan = null): Transaksi
     {
-        return DB::transaction(function () use ($rincian, $diskon, $pengguna, $catatan): Transaksi {
+        return $this->buatMenungguPembayaranDigital($rincian, $diskon, $pengguna, $catatan, 'qris');
+    }
+
+    /**
+     * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
+     */
+    public function buatMenungguPembayaranDigital(
+        array $rincian,
+        float $diskon,
+        ?Pengguna $pengguna,
+        ?string $catatan = null,
+        string $metodePembayaran = 'qris',
+    ): Transaksi {
+        if (! in_array($metodePembayaran, ['qris', 'duitku'], true)) {
+            throw ValidationException::withMessages(['metode_pembayaran' => 'Metode pembayaran digital tidak valid.']);
+        }
+
+        return DB::transaction(function () use ($rincian, $diskon, $pengguna, $catatan, $metodePembayaran): Transaksi {
             $barisValid = collect($rincian)
                 ->map(fn (array $baris): array => [
                     'menu_id' => (int) $baris['menu_id'],
@@ -273,8 +291,8 @@ class LayananTransaksi
             }
 
             $totalBayar = max($subtotal - $diskon, 0);
-            if (abs($totalBayar - round($totalBayar)) > 0.00001) {
-                throw ValidationException::withMessages(['rincian' => 'Nominal QRIS Duitku harus dalam rupiah utuh.']);
+            if ($totalBayar < 10000 || abs($totalBayar - round($totalBayar)) > 0.00001) {
+                throw ValidationException::withMessages(['rincian' => 'Pembayaran digital Duitku minimal Rp10.000 dengan nominal rupiah utuh.']);
             }
 
             $transaksi = Transaksi::query()->create([
@@ -287,7 +305,7 @@ class LayananTransaksi
                 'total_bayar' => $totalBayar,
                 'uang_diterima' => 0,
                 'uang_kembali' => 0,
-                'metode_pembayaran' => 'qris',
+                'metode_pembayaran' => $metodePembayaran,
                 'status' => 'menunggu_pembayaran',
                 'catatan' => $catatan,
             ]);
@@ -304,7 +322,7 @@ class LayananTransaksi
                     'jumlah' => $baris['jumlah'],
                     'stok_sebelum' => $stokSebelum,
                     'stok_sesudah' => $stokSebelum - $baris['jumlah'],
-                    'keterangan' => "Reservasi QRIS {$transaksi->kode_transaksi}",
+                    'keterangan' => "Reservasi pembayaran digital {$transaksi->kode_transaksi}",
                 ]);
 
                 $transaksi->rincian()->create([
@@ -322,13 +340,18 @@ class LayananTransaksi
 
     public function selesaikanQrisMenunggu(Transaksi $transaksi): Transaksi
     {
+        return $this->selesaikanPembayaranDigitalMenunggu($transaksi);
+    }
+
+    public function selesaikanPembayaranDigitalMenunggu(Transaksi $transaksi): Transaksi
+    {
         return DB::transaction(function () use ($transaksi): Transaksi {
             $transaksi = Transaksi::query()->with('rincian')->lockForUpdate()->findOrFail($transaksi->id);
             if ($transaksi->status === 'selesai') {
                 return $transaksi->load('rincian', 'pemakaianBahan');
             }
             if ($transaksi->status !== 'menunggu_pembayaran') {
-                throw ValidationException::withMessages(['transaksi' => 'Transaksi QRIS sudah tidak menunggu pembayaran.']);
+                throw ValidationException::withMessages(['transaksi' => 'Transaksi digital sudah tidak menunggu pembayaran.']);
             }
 
             $this->catatPemakaianBahan($transaksi);
@@ -344,6 +367,10 @@ class LayananTransaksi
 
     public function buatDariPesananOnline(PesananOnline $pesananOnline, float $uangDiterima, string $metodePembayaran, ?Pengguna $kasir): Transaksi
     {
+        if (! in_array($metodePembayaran, ['tunai', 'qris', 'duitku'], true)) {
+            throw ValidationException::withMessages(['metode_pembayaran' => 'Pesanan hanya dapat dibayar tunai atau melalui pembayaran digital.']);
+        }
+
         return DB::transaction(function () use ($pesananOnline, $uangDiterima, $metodePembayaran, $kasir): Transaksi {
             $pesanan = PesananOnline::query()
                 ->with('rincian', 'transaksi.rincian')
@@ -360,7 +387,7 @@ class LayananTransaksi
                 ]);
             }
 
-            if (in_array($metodePembayaran, ['tunai', 'debit'], true)
+            if ($metodePembayaran === 'tunai'
                 && PembayaranDuitku::query()->where('pesanan_online_id', $pesanan->id)->where('status', 'pending')->exists()) {
                 throw ValidationException::withMessages([
                     'pesanan' => 'Pesanan memiliki pembayaran Duitku yang masih menunggu. Tunggu status pembayaran sebelum mencatat metode lain.',
@@ -463,10 +490,25 @@ class LayananTransaksi
                 return $transaksi;
             }
 
-            if ($transaksi->status === 'menunggu_pembayaran'
-                && PembayaranDuitku::query()->where('transaksi_id', $transaksi->id)->where('status', 'pending')->exists()) {
+            $idPesananOnline = PesananOnline::query()->where('transaksi_id', $transaksi->id)->value('id');
+            $statusPembayaran = PembayaranDuitku::query()
+                ->where(function ($query) use ($transaksi, $idPesananOnline): void {
+                    $query->where('transaksi_id', $transaksi->id);
+                    if ($idPesananOnline) {
+                        $query->orWhere('pesanan_online_id', $idPesananOnline);
+                    }
+                })
+                ->pluck('status');
+
+            if ($statusPembayaran->contains('paid')) {
                 throw ValidationException::withMessages([
-                    'transaksi' => 'Transaksi memiliki QRIS Duitku yang masih dapat dibayar. Tunggu status gagal atau kedaluwarsa sebelum membatalkan.',
+                    'transaksi' => 'Pembayaran digital sudah berhasil. Proses pengembalian dana melalui Duitku sebelum membatalkan transaksi ini.',
+                ]);
+            }
+
+            if ($statusPembayaran->contains('pending')) {
+                throw ValidationException::withMessages([
+                    'transaksi' => 'Transaksi memiliki pembayaran digital yang masih dapat dibayar. Tunggu status gagal atau kedaluwarsa sebelum membatalkan.',
                 ]);
             }
 

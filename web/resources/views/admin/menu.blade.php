@@ -104,7 +104,7 @@
                             </div>
                             <div class="mt-4 grid grid-cols-[1fr_auto] gap-2">
                                 <button type="button" class="tombol-sekunder" aria-label="Kelola menu {{ $menu->nama }}" data-modal-target="#modal-kelola-menu-{{ $menu->id }}">Kelola Menu</button>
-                                <form method="post" action="{{ route('menu.hapus', $menu) }}" onsubmit="return confirm('Hapus menu ini? Resep menu akan ikut terhapus dan riwayat transaksi tetap menyimpan nama menu.')">
+                                <form method="post" action="{{ route('menu.hapus', $menu) }}" data-confirm-title="Hapus menu {{ $menu->nama }}?" data-confirm-text="Resep menu akan ikut terhapus dan riwayat transaksi tetap menyimpan nama menu." data-confirm-button="Hapus menu" data-confirm-variant="danger">
                                     @csrf @method('delete')
                                     <button type="submit" class="tombol-bahaya" aria-label="Hapus menu {{ $menu->nama }}">Hapus</button>
                                 </form>
@@ -168,7 +168,7 @@
                         </div>
                         <div class="mt-2 grid grid-cols-2 gap-2">
                             <button type="button" class="tombol-sekunder px-2" aria-label="Edit bahan {{ $bahan->nama }}" data-modal-target="#modal-edit-bahan-{{ $bahan->id }}">Edit</button>
-                            <form method="post" action="{{ route('menu.bahan.hapus', $bahan) }}" onsubmit="return confirm('Hapus bahan ini? Resep yang memakai bahan ini akan ikut terhapus dan riwayat pemakaian tetap menyimpan nama bahan.')">
+                            <form method="post" action="{{ route('menu.bahan.hapus', $bahan) }}" data-confirm-title="Hapus bahan {{ $bahan->nama }}?" data-confirm-text="Resep yang memakai bahan ini akan ikut terhapus dan riwayat pemakaian tetap menyimpan nama bahan." data-confirm-button="Hapus bahan" data-confirm-variant="danger">
                                 @csrf @method('delete')
                                 <button type="submit" class="tombol-bahaya w-full px-2" aria-label="Hapus bahan {{ $bahan->nama }}">Hapus</button>
                             </form>
@@ -421,7 +421,7 @@
                                     </form>
                                     <div class="flex justify-end gap-2">
                                         <button form="resep-menu-{{ $resep->id }}" class="tombol-sekunder">Simpan</button>
-                                        <form method="post" action="{{ route('menu.resep.hapus', $resep) }}" onsubmit="return confirm('Hapus bahan dari resep menu ini?')">
+                                        <form method="post" action="{{ route('menu.resep.hapus', $resep) }}" data-confirm-title="Hapus {{ $resep->bahan->nama }} dari resep?" data-confirm-text="Bahan ini akan dihapus dari resep menu tersebut." data-confirm-button="Hapus dari resep" data-confirm-variant="danger">
                                             @csrf @method('delete')
                                             <button class="tombol-bahaya">Hapus</button>
                                         </form>

@@ -1,12 +1,12 @@
 import '../../../../core/error/api_exception.dart';
 import '../../../../core/network/api_client.dart';
 import '../../domain/entities/pesanan_online.dart';
-import '../../domain/entities/pembayaran_qris_duitku.dart';
+import '../../domain/entities/pembayaran_duitku.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../../domain/repositories/pesanan_online_repository.dart';
 
 class PesananOnlineRepositoryImpl
-    implements PesananOnlineRepository, PesananOnlineRepositoryDenganQris {
+    implements PesananOnlineRepository, PesananOnlineRepositoryDenganDuitku {
   PesananOnlineRepositoryImpl(this._client);
 
   final ApiClient _client;
@@ -110,23 +110,23 @@ class PesananOnlineRepositoryImpl
   }
 
   @override
-  Future<PembayaranQrisDuitku> mulaiPembayaranQrisPesanan({
+  Future<PembayaranDuitku> mulaiPembayaranDigitalPesanan({
     required String token,
     required int id,
   }) async {
     final response = await _client.postJson(
-      '/pesanan-online/$id/bayar-qris',
+      '/pesanan-online/$id/bayar-pop',
       token: token,
       data: const {},
-      pesanFallback: 'QRIS Duitku untuk pesanan gagal dibuat.',
+      pesanFallback: 'Checkout Duitku untuk pesanan gagal dibuat.',
     );
     return _pembayaranDariJson(_map(response['data']));
   }
 
   @override
-  Future<PembayaranQrisDuitku> periksaPembayaranDuitku({
+  Future<PembayaranDuitku> periksaPembayaranDuitku({
     required String token,
-    required PembayaranQrisDuitku pembayaran,
+    required PembayaranDuitku pembayaran,
   }) async {
     final response = await _client.getJson(
       '/pembayaran-duitku/${pembayaran.id}/status',
@@ -135,13 +135,13 @@ class PesananOnlineRepositoryImpl
     return _pembayaranDariJson(_map(response['data']), fallback: pembayaran);
   }
 
-  PembayaranQrisDuitku _pembayaranDariJson(
+  PembayaranDuitku _pembayaranDariJson(
     Map<String, dynamic> json, {
-    PembayaranQrisDuitku? fallback,
+    PembayaranDuitku? fallback,
   }) {
     final rawTransaction = json['transaksi'];
     final rawExpiresAt = json['expires_at'];
-    return PembayaranQrisDuitku(
+    return PembayaranDuitku(
       id: json['id'] == null ? fallback?.id ?? 0 : _angka(json['id']),
       status: json['status']?.toString() ?? fallback?.status ?? 'pending',
       merchantOrderId:
@@ -149,6 +149,7 @@ class PesananOnlineRepositoryImpl
           fallback?.merchantOrderId ??
           '',
       reference: json['reference']?.toString() ?? fallback?.reference,
+      metode: json['metode']?.toString() ?? fallback?.metode,
       qrString: json['qr_string']?.toString() ?? fallback?.qrString,
       paymentUrl: json['payment_url']?.toString() ?? fallback?.paymentUrl,
       amount: json['amount'] == null
@@ -205,6 +206,7 @@ class PesananOnlineRepositoryImpl
       metode: json['metode']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
       expiresAt: DateTime.tryParse('${json['expires_at'] ?? ''}')?.toLocal(),
+      paymentUrl: json['payment_url']?.toString(),
     );
   }
 

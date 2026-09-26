@@ -1,29 +1,31 @@
 <?php
 
-use App\Http\Controllers\PengendaliApi;
-use App\Http\Controllers\PengendaliPesananOnlineApi;
-use App\Http\Controllers\PengendaliStrukApi;
-use App\Http\Controllers\PengendaliPembayaranDuitku;
+use App\Http\Controllers\ApiController;
+use App\Http\Controllers\PesananOnlineApiController;
+use App\Http\Controllers\StrukApiController;
+use App\Http\Controllers\PembayaranDuitkuController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/masuk', [PengendaliApi::class, 'masuk']);
-Route::post('/duitku/callback', [PengendaliPembayaranDuitku::class, 'callback'])->name('api.duitku.callback');
+Route::post('/masuk', [ApiController::class, 'masuk']);
+Route::post('/duitku/callback', [PembayaranDuitkuController::class, 'callback'])->name('api.duitku.callback');
 
 Route::middleware('auth:sanctum')->group(function (): void {
-    Route::post('/keluar', [PengendaliApi::class, 'keluar']);
-    Route::get('/saya', [PengendaliApi::class, 'saya']);
-    Route::get('/menu', [PengendaliApi::class, 'menu']);
-    Route::get('/transaksi', [PengendaliApi::class, 'transaksi']);
-    Route::post('/transaksi', [PengendaliApi::class, 'simpanTransaksi']);
-    Route::post('/transaksi/qris', [PengendaliApi::class, 'simpanTransaksiQris']);
-    Route::get('/transaksi/{transaksi}', [PengendaliApi::class, 'detailTransaksi']);
-    Route::get('/transaksi/{transaksi}/struk', [PengendaliStrukApi::class, 'unduh']);
+    Route::post('/keluar', [ApiController::class, 'keluar']);
+    Route::get('/saya', [ApiController::class, 'saya']);
+    Route::get('/menu', [ApiController::class, 'menu']);
+    Route::get('/transaksi', [ApiController::class, 'transaksi']);
+    Route::post('/transaksi', [ApiController::class, 'simpanTransaksi']);
+    Route::post('/transaksi/qris', [ApiController::class, 'simpanTransaksiQris']);
+    Route::post('/transaksi/pop', [ApiController::class, 'simpanTransaksiPop']);
+    Route::get('/transaksi/{transaksi}', [ApiController::class, 'detailTransaksi']);
+    Route::get('/transaksi/{transaksi}/struk', [StrukApiController::class, 'unduh']);
 
-    Route::get('/pesanan-online', [PengendaliPesananOnlineApi::class, 'index']);
-    Route::post('/pesanan-online/{pesanan}/terima', [PengendaliPesananOnlineApi::class, 'terima']);
-    Route::post('/pesanan-online/{pesanan}/tolak', [PengendaliPesananOnlineApi::class, 'tolak']);
-    Route::post('/pesanan-online/{pesanan}/batalkan', [PengendaliPesananOnlineApi::class, 'batalkan']);
-    Route::post('/pesanan-online/{pesanan}/bayar', [PengendaliPesananOnlineApi::class, 'bayar']);
-    Route::post('/pesanan-online/{pesanan}/bayar-qris', [PengendaliPesananOnlineApi::class, 'bayarQris']);
-    Route::get('/pembayaran-duitku/{pembayaran}/status', [PengendaliPembayaranDuitku::class, 'statusApi']);
+    Route::get('/pesanan-online', [PesananOnlineApiController::class, 'index']);
+    Route::post('/pesanan-online/{pesanan}/terima', [PesananOnlineApiController::class, 'terima']);
+    Route::post('/pesanan-online/{pesanan}/tolak', [PesananOnlineApiController::class, 'tolak']);
+    Route::post('/pesanan-online/{pesanan}/batalkan', [PesananOnlineApiController::class, 'batalkan']);
+    Route::post('/pesanan-online/{pesanan}/bayar', [PesananOnlineApiController::class, 'bayar']);
+    Route::post('/pesanan-online/{pesanan}/bayar-qris', [PesananOnlineApiController::class, 'bayarQris']);
+    Route::post('/pesanan-online/{pesanan}/bayar-pop', [PesananOnlineApiController::class, 'bayarPop']);
+    Route::get('/pembayaran-duitku/{pembayaran}/status', [PembayaranDuitkuController::class, 'statusApi']);
 });

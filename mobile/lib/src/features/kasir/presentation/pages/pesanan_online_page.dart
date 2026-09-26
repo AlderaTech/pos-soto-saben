@@ -9,7 +9,7 @@ import '../../../../core/widgets/field_uang.dart';
 import '../../domain/entities/pesanan_online.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/pesanan_online_controller.dart';
-import '../widgets/dialog_pembayaran_qris.dart';
+import '../widgets/dialog_pembayaran_duitku.dart';
 import '../widgets/status_message.dart';
 
 class PesananOnlinePage extends StatefulWidget {
@@ -238,14 +238,8 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
 
   Future<void> _bayar(PesananOnline order) async {
     final activePayment = order.pembayaranAktif;
-    if (activePayment?.pending == true && activePayment?.pop == true) {
-      _showMessage(
-        'Checkout Duitku customer masih aktif. Tunggu customer menyelesaikan pembayaran.',
-      );
-      return;
-    }
-    if (activePayment?.pending == true && activePayment?.qris == true) {
-      await _bayarDenganQris(order);
+    if (activePayment?.pending == true) {
+      await _bayarDenganDuitku(order);
       return;
     }
 
@@ -256,8 +250,8 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
     if (input == null || !mounted) return;
     try {
       TransaksiKasir? transaction;
-      if (input.metode == 'qris') {
-        await _bayarDenganQris(order);
+      if (input.metode == 'duitku') {
+        await _bayarDenganDuitku(order);
         return;
       } else {
         transaction = await widget.controller.bayar(
@@ -276,11 +270,11 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
     }
   }
 
-  Future<void> _bayarDenganQris(PesananOnline order) async {
+  Future<void> _bayarDenganDuitku(PesananOnline order) async {
     try {
-      final payment = await widget.controller.mulaiPembayaranQris(order);
+      final payment = await widget.controller.mulaiPembayaranDigital(order);
       if (!mounted) return;
-      final completed = await tampilkanDialogPembayaranQris(
+      final completed = await tampilkanDialogPembayaranDuitku(
         context,
         pembayaran: payment,
         periksaStatus: (payment) =>
@@ -289,12 +283,12 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
       if (completed == null) {
         if (mounted) {
           _showMessage(
-            'Jika pembayaran QRIS ${order.kode} masih menunggu, reservasi stok tetap ditahan sampai status terkonfirmasi atau kedaluwarsa.',
+            'Checkout Duitku ${order.kode} tetap aktif sampai pembayaran terkonfirmasi atau kedaluwarsa. Reservasi stok tetap ditahan.',
           );
         }
         return;
       }
-      final transaction = await widget.controller.selesaikanPembayaranQris(
+      final transaction = await widget.controller.selesaikanPembayaranDuitku(
         order.id,
         completed,
       );
@@ -412,6 +406,7 @@ class _PesananCard extends StatelessWidget {
     final hasPendingPayment = activePayment?.pending == true;
     final qrisPending = hasPendingPayment && activePayment?.qris == true;
     final popPending = hasPendingPayment && activePayment?.pop == true;
+    final hasCheckoutUrl = activePayment?.paymentUrl?.trim().isNotEmpty == true;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -437,7 +432,7 @@ class _PesananCard extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   qrisPending
-                      ? 'QRIS Duitku aktif · menunggu pembayaran'
+                      ? 'QRIS lama aktif · menunggu pembayaran'
                       : 'Checkout customer aktif · menunggu pembayaran',
                   style: TextStyle(
                     color: const Color(0xFFB45309),
@@ -523,16 +518,22 @@ class _PesananCard extends StatelessWidget {
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  onPressed: popPending ? null : onPay,
+                  onPressed: popPending && !hasCheckoutUrl ? null : onPay,
                   icon: Icon(
-                    qrisPending ? Icons.qr_code_2 : Icons.payments_outlined,
+                    qrisPending
+                        ? Icons.qr_code_2
+                        : popPending
+                        ? Icons.open_in_browser
+                        : Icons.payments_outlined,
                   ),
                   label: Text(
                     popPending
-                        ? 'Menunggu customer'
+                        ? hasCheckoutUrl
+                              ? 'Buka checkout Duitku'
+                              : 'Menunggu customer'
                         : qrisPending
-                        ? 'Tampilkan QRIS'
-                        : 'Bayar saat diambil',
+                        ? 'Lanjutkan pembayaran'
+                        : 'Catat pembayaran',
                   ),
                 ),
                 OutlinedButton.icon(
@@ -584,14 +585,14 @@ class _PembayaranAktifNotice extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  qris ? 'QRIS Duitku masih aktif' : 'Checkout customer aktif',
+                  qris ? 'QRIS lama masih aktif' : 'Checkout Duitku aktif',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   qris
-                      ? 'Tampilkan QRIS yang masih aktif agar customer dapat memindainya kembali. Metode lain dinonaktifkan sampai statusnya selesai.'
-                      : 'Menunggu customer menyelesaikan pembayaran dari halaman checkout. Tunai, debit, dan QRIS kasir dinonaktifkan sementara.',
+                      ? 'Pembayaran QRIS sebelumnya belum selesai. Metode lain dikunci sampai statusnya dikonfirmasi.'
+                      : 'Pembayaran ini masih menunggu. Buka checkout untuk melanjutkan, atau tunggu customer menyelesaikannya.',
                   style: const TextStyle(fontSize: 12, color: Colors.black87),
                 ),
                 if (deadline != null) ...[
@@ -785,14 +786,16 @@ class _PembayaranPesananDialogState extends State<_PembayaranPesananDialog> {
               decoration: const InputDecoration(labelText: 'Metode pembayaran'),
               items: const [
                 DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
-                DropdownMenuItem(value: 'qris', child: Text('QRIS')),
-                DropdownMenuItem(value: 'debit', child: Text('Debit')),
+                DropdownMenuItem(
+                  value: 'duitku',
+                  child: Text('Pembayaran Digital (Duitku)'),
+                ),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => metode = value);
               },
             ),
-            if (metode != 'qris') ...[
+            if (metode != 'duitku') ...[
               const SizedBox(height: 12),
               FieldUang(controller: uangController, labelText: 'Uang diterima'),
             ],
@@ -818,7 +821,7 @@ class _PembayaranPesananDialogState extends State<_PembayaranPesananDialog> {
 
   void _save() {
     final received = nilaiInputUang(uangController.text);
-    if (metode != 'qris' && received < widget.order.totalBayar) {
+    if (metode != 'duitku' && received < widget.order.totalBayar) {
       setState(() => error = 'Uang diterima kurang dari total pembayaran.');
       return;
     }

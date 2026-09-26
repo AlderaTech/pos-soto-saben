@@ -46,12 +46,14 @@ class PembayaranAktifPesanan {
     required this.metode,
     required this.status,
     this.expiresAt,
+    this.paymentUrl,
   });
 
   final int id;
   final String metode;
   final String status;
   final DateTime? expiresAt;
+  final String? paymentUrl;
 
   bool get pending => status == 'pending';
   bool get qris => metode == 'qris';

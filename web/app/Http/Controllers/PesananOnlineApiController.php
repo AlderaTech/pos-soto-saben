@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Layanan\LayananPesananOnline;
-use App\Layanan\LayananTransaksi;
-use App\Layanan\LayananPembayaranDuitku;
+use App\Services\PesananOnlineService;
+use App\Services\TransaksiService;
+use App\Services\PembayaranDuitkuService;
 use App\Models\Pengguna;
 use App\Models\PesananOnline;
 use Illuminate\Http\JsonResponse;
@@ -12,9 +12,9 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-class PengendaliPesananOnlineApi extends Controller
+class PesananOnlineApiController extends Controller
 {
-    public function index(Request $request, LayananPesananOnline $layanan): JsonResponse
+    public function index(Request $request, PesananOnlineService $layanan): JsonResponse
     {
         $this->pengguna($request);
 
@@ -32,7 +32,7 @@ class PengendaliPesananOnlineApi extends Controller
             ->with([
                 'rincian',
                 'pembayaranDuitku' => fn ($query) => $query
-                    ->select(['id', 'pesanan_online_id', 'metode', 'status', 'expires_at'])
+                    ->select(['id', 'pesanan_online_id', 'metode', 'status', 'expires_at', 'payment_url'])
                     ->where('status', 'pending')
                     ->orderByDesc('id'),
             ])
@@ -50,6 +50,7 @@ class PengendaliPesananOnlineApi extends Controller
                 'metode',
                 'status',
                 'expires_at',
+                'payment_url',
             ]));
             $pesanan->unsetRelation('pembayaranDuitku');
         });
@@ -64,7 +65,7 @@ class PengendaliPesananOnlineApi extends Controller
         ]);
     }
 
-    public function terima(Request $request, int $pesanan, LayananPesananOnline $layanan): JsonResponse
+    public function terima(Request $request, int $pesanan, PesananOnlineService $layanan): JsonResponse
     {
         $kasir = $this->pengguna($request);
         $request->validate(['kontak_terverifikasi' => ['required', 'accepted']]);
@@ -73,7 +74,7 @@ class PengendaliPesananOnlineApi extends Controller
         return response()->json(['message' => 'Pesanan diterima dan stok berhasil direservasi.', 'data' => $hasil]);
     }
 
-    public function tolak(Request $request, int $pesanan, LayananPesananOnline $layanan): JsonResponse
+    public function tolak(Request $request, int $pesanan, PesananOnlineService $layanan): JsonResponse
     {
         $this->pengguna($request);
         $data = $request->validate(['alasan' => ['nullable', 'string', 'max:255']]);
@@ -82,7 +83,7 @@ class PengendaliPesananOnlineApi extends Controller
         return response()->json(['message' => 'Pesanan ditolak.', 'data' => $hasil]);
     }
 
-    public function batalkan(Request $request, int $pesanan, LayananPesananOnline $layanan): JsonResponse
+    public function batalkan(Request $request, int $pesanan, PesananOnlineService $layanan): JsonResponse
     {
         $data = $request->validate(['alasan' => ['nullable', 'string', 'max:255']]);
         $hasil = $layanan->batalkan($pesanan, $this->pengguna($request), $data['alasan'] ?? null);
@@ -93,11 +94,11 @@ class PengendaliPesananOnlineApi extends Controller
     public function bayar(
         Request $request,
         int $pesanan,
-        LayananPesananOnline $layananPesananOnline,
-        LayananTransaksi $layananTransaksi,
+        PesananOnlineService $layananPesananOnline,
+        TransaksiService $layananTransaksi,
     ): JsonResponse {
         $data = $request->validate([
-            'metode_pembayaran' => ['required', Rule::in(['tunai', 'debit'])],
+            'metode_pembayaran' => ['required', Rule::in(['tunai'])],
             'uang_diterima' => ['required', 'numeric', 'min:0'],
         ]);
         $pengguna = $this->pengguna($request);
@@ -132,7 +133,7 @@ class PengendaliPesananOnlineApi extends Controller
         ], $transaksi->wasRecentlyCreated ? 201 : 200);
     }
 
-    public function bayarQris(Request $request, int $pesanan, LayananPembayaranDuitku $layanan): JsonResponse
+    public function bayarQris(Request $request, int $pesanan, PembayaranDuitkuService $layanan): JsonResponse
     {
         $kasir = $this->pengguna($request);
         $pembayaran = $layanan->buatQrisPesananOnline($pesanan, $kasir);
@@ -146,6 +147,33 @@ class PengendaliPesananOnlineApi extends Controller
                 'merchant_order_id' => $pembayaran->merchant_order_id,
                 'reference' => $pembayaran->reference,
                 'qr_string' => $pembayaran->qr_string,
+                'payment_url' => $pembayaran->payment_url,
+                'amount' => (float) $pembayaran->amount,
+                'expires_at' => $pembayaran->expires_at?->toIso8601String(),
+                'transaksi' => $transaksi ? [
+                    'id' => $transaksi->id,
+                    'kode_transaksi' => $transaksi->kode_transaksi,
+                    'total_bayar' => (float) $transaksi->total_bayar,
+                    'status' => $transaksi->status,
+                ] : null,
+            ],
+        ], 201);
+    }
+
+    public function bayarPop(Request $request, int $pesanan, PembayaranDuitkuService $layanan): JsonResponse
+    {
+        $kasir = $this->pengguna($request);
+        $pembayaran = $layanan->buatPopPesananOnline($pesanan, $kasir);
+        $transaksi = $pembayaran->transaksi;
+
+        return response()->json([
+            'message' => 'Checkout Duitku dibuat untuk pesanan. Pesanan selesai setelah pembayaran terkonfirmasi.',
+            'data' => [
+                'id' => $pembayaran->id,
+                'metode' => $pembayaran->metode,
+                'status' => $pembayaran->status === 'paid' ? 'success' : $pembayaran->status,
+                'merchant_order_id' => $pembayaran->merchant_order_id,
+                'reference' => $pembayaran->reference,
                 'payment_url' => $pembayaran->payment_url,
                 'amount' => (float) $pembayaran->amount,
                 'expires_at' => $pembayaran->expires_at?->toIso8601String(),

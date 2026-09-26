@@ -36,7 +36,7 @@ class _KasirPageState extends State<KasirPage> {
       );
       return;
     }
-    if (controller.qrisKasirDapatDilanjutkan) {
+    if (controller.pembayaranDigitalKasirDapatDilanjutkan) {
       final transaction = await showPaymentDialog(context, controller);
       if (transaction != null && mounted) {
         _showTransactionSuccess(transaction);
@@ -296,8 +296,8 @@ class _CartButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = controller.qrisKasirDapatDilanjutkan
-        ? 'Lanjutkan pembayaran QRIS'
+    final label = controller.pembayaranDigitalKasirDapatDilanjutkan
+        ? 'Lanjutkan pembayaran Duitku'
         : '${controller.jumlahItem} item - ${formatRupiah.format(controller.totalKeranjang)}';
 
     if (compact) {

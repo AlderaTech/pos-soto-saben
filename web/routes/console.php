@@ -9,9 +9,9 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::call(function (): void {
-    app(\App\Layanan\LayananPembayaranDuitku::class)->rekonsiliasiKedaluwarsa();
+    app(\App\Services\PembayaranDuitkuService::class)->rekonsiliasiKedaluwarsa();
 })->name('duitku-rekonsiliasi-pembayaran-kedaluwarsa')->everyFiveMinutes();
 
 Schedule::call(function (): void {
-    app(\App\Layanan\LayananPesananOnline::class)->kedaluwarsakan();
+    app(\App\Services\PesananOnlineService::class)->kedaluwarsakan();
 })->name('pesanan-online-kedaluwarsa')->everyMinute();

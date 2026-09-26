@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use App\Models\Menu;
 use App\Models\PembayaranDuitku;
@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-class LayananPesananOnline
+class PesananOnlineService
 {
     /**
      * @param  array<string, mixed>  $data

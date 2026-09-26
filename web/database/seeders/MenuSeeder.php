@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Layanan\PengelolaGambarMenu;
+use App\Services\GambarMenuService;
 use App\Models\KategoriMenu;
 use App\Models\Menu;
 use Illuminate\Database\Seeder;
@@ -14,7 +14,7 @@ class MenuSeeder extends Seeder
     public function run(): void
     {
         $kategori = KategoriMenu::query()->pluck('id', 'nama');
-        $pengelolaGambarMenu = app(PengelolaGambarMenu::class);
+        $pengelolaGambarMenu = app(GambarMenuService::class);
         $daftarMenu = [
             ['kategori' => 'Soto', 'nama' => 'Soto Ayam Reguler', 'deskripsi' => 'Soto ayam porsi reguler dengan bihun, sayur, dan taburan bawang goreng.', 'harga_jual' => 15000, 'stok_menu' => 60, 'status_aktif' => true, 'gambar' => 'soto-ayam-reguler.png'],
             ['kategori' => 'Soto', 'nama' => 'Soto Ayam Jumbo', 'deskripsi' => 'Porsi besar untuk pelanggan yang ingin tambahan ayam dan kuah.', 'harga_jual' => 21000, 'stok_menu' => 35, 'status_aktif' => true, 'gambar' => 'soto-ayam-reguler.png'],

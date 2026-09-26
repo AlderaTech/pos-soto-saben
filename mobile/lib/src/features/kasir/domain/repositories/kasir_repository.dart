@@ -2,7 +2,7 @@ import '../entities/menu_kasir.dart';
 import '../entities/halaman_data.dart';
 import '../entities/rincian_kirim.dart';
 import '../entities/transaksi_kasir.dart';
-import '../entities/pembayaran_qris_duitku.dart';
+import '../entities/pembayaran_duitku.dart';
 
 abstract class KasirRepository {
   Future<List<MenuKasir>> ambilMenu(String token);
@@ -46,15 +46,15 @@ abstract interface class KasirRepositoryDenganIdentitas {
 
 /// Capability interface kept separate so existing repository fakes and
 /// integrations that only support cash/debit remain source-compatible.
-abstract interface class KasirRepositoryDenganQris {
-  Future<PembayaranQrisDuitku> mulaiPembayaranQris({
+abstract interface class KasirRepositoryDenganDuitku {
+  Future<PembayaranDuitku> mulaiPembayaranDigital({
     required String token,
     required List<RincianKirim> rincian,
     required String idempotencyKey,
   });
 
-  Future<PembayaranQrisDuitku> periksaPembayaranDuitku({
+  Future<PembayaranDuitku> periksaPembayaranDuitku({
     required String token,
-    required PembayaranQrisDuitku pembayaran,
+    required PembayaranDuitku pembayaran,
   });
 }

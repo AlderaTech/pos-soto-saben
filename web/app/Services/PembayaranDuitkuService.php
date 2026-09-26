@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use App\Models\PembayaranDuitku;
 use App\Models\PembayaranDuitkuIdempotensi;
@@ -13,12 +13,12 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
-class LayananPembayaranDuitku
+class PembayaranDuitkuService
 {
     public function __construct(
-        private readonly KlienDuitku $duitku,
-        private readonly LayananTransaksi $layananTransaksi,
-        private readonly LayananPesananOnline $layananPesananOnline,
+        private readonly DuitkuClient $duitku,
+        private readonly TransaksiService $layananTransaksi,
+        private readonly PesananOnlineService $layananPesananOnline,
     ) {}
 
     /**
@@ -126,6 +126,88 @@ class LayananPembayaranDuitku
         return $this->kirimQrisKasir($pembayaran, $kasir, $emailKasir);
     }
 
+    /**
+     * Membuat transaksi kasir dengan halaman checkout Duitku yang menyediakan pilihan kanal pembayaran.
+     *
+     * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
+     */
+    public function buatPopKasir(
+        array $rincian,
+        float $diskon,
+        Pengguna $kasir,
+        string $idempotencyKey,
+        ?string $catatan = null,
+    ): PembayaranDuitku {
+        $this->duitku->pastikanSiap();
+        if (! preg_match('/\A[a-f0-9]{32}\z/', $idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi harus berupa 32 karakter heksadesimal lowercase.']);
+        }
+
+        $emailKasir = $this->emailKasir($kasir);
+        $fingerprint = hash('sha256', $this->hashPermintaanQris($rincian, $diskon, $catatan, $kasir->id).'|pop');
+        $menitBerlaku = max(1, min(60, (int) config('services.duitku.pop_expiry_minutes', 30)));
+        [$pembayaran, $baru] = DB::transaction(function () use ($rincian, $diskon, $kasir, $catatan, $fingerprint, $menitBerlaku, $idempotencyKey): array {
+            Pengguna::query()->lockForUpdate()->findOrFail($kasir->id);
+
+            $denganKunci = PembayaranDuitkuIdempotensi::query()
+                ->where('kasir_id', $kasir->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->with('pembayaran.transaksi.rincian')
+                ->lockForUpdate()
+                ->first();
+            if ($denganKunci) {
+                if ($denganKunci->pembayaran?->metode !== 'pop' || ! hash_equals((string) $denganKunci->request_hash, $fingerprint)) {
+                    throw new KonflikPembayaranQrisKasir(
+                        (int) $denganKunci->pembayaran_duitku_id,
+                        'idempotency_key_conflict',
+                        'Kunci idempotensi ini sudah digunakan untuk transaksi atau metode pembayaran yang berbeda.',
+                    );
+                }
+
+                return [$denganKunci->pembayaran, false];
+            }
+
+            $transaksi = $this->layananTransaksi->buatMenungguPembayaranDigital(
+                $rincian,
+                $diskon,
+                $kasir,
+                $catatan,
+                'duitku',
+            );
+            $this->validasiNominal($transaksi->total_bayar);
+
+            $pembayaran = PembayaranDuitku::query()->create([
+                'merchant_order_id' => $this->buatMerchantOrderId(),
+                'transaksi_id' => $transaksi->id,
+                'kasir_id' => $kasir->id,
+                'jenis' => 'transaksi',
+                'metode' => 'pop',
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $fingerprint,
+                'status' => 'pending',
+                'amount' => $transaksi->total_bayar,
+                'expires_at' => now()->addMinutes($menitBerlaku),
+            ]);
+            PembayaranDuitkuIdempotensi::query()->create([
+                'kasir_id' => $kasir->id,
+                'pembayaran_duitku_id' => $pembayaran->id,
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $fingerprint,
+            ]);
+
+            return [$pembayaran, true];
+        }, 5);
+
+        if (! $baru) {
+            $pembayaran = $this->status($pembayaran);
+            if ($pembayaran->status !== 'pending' || filled($pembayaran->payment_url)) {
+                return $pembayaran;
+            }
+        }
+
+        return $this->kirimPopKasir($pembayaran, $kasir, $emailKasir);
+    }
+
     public function buatQrisPesananOnline(int $id, Pengguna $kasir): PembayaranDuitku
     {
         $this->duitku->pastikanSiap();
@@ -204,6 +286,134 @@ class LayananPembayaranDuitku
         }
 
         return $pembayaran->fresh(['transaksi.rincian']);
+    }
+
+    public function buatPopPesananOnline(int $id, Pengguna $kasir): PembayaranDuitku
+    {
+        $this->duitku->pastikanSiap();
+        [$pesanan, $pembayaran, $baru, $emailPembayaran] = DB::transaction(function () use ($id, $kasir): array {
+            $pesanan = PesananOnline::query()->with('rincian')->lockForUpdate()->findOrFail($id);
+            $this->pastikanPesananDapatDibayar($pesanan);
+            $emailPembayaran = $this->emailPesananAtauKasir($pesanan, $kasir);
+
+            $aktif = PembayaranDuitku::query()
+                ->where('pesanan_online_id', $pesanan->id)
+                ->where('status', 'pending')
+                ->latest('id')
+                ->first();
+            if ($aktif) {
+                if ($aktif->metode !== 'pop') {
+                    throw ValidationException::withMessages(['pembayaran' => 'Pesanan memiliki pembayaran QRIS yang masih menunggu. Tunggu statusnya selesai sebelum memulai checkout Duitku.']);
+                }
+
+                return [$pesanan, $aktif, false, $emailPembayaran];
+            }
+
+            $this->validasiNominal($pesanan->total_bayar);
+            $menitBerlaku = $this->menitSebelumReservasiHabis($pesanan, (int) config('services.duitku.pop_expiry_minutes', 30));
+            $pembayaran = PembayaranDuitku::query()->create([
+                'merchant_order_id' => $this->buatMerchantOrderId(),
+                'pesanan_online_id' => $pesanan->id,
+                'kasir_id' => $kasir->id,
+                'jenis' => 'pesanan_online',
+                'metode' => 'pop',
+                'status' => 'pending',
+                'amount' => $pesanan->total_bayar,
+                'expires_at' => now()->addMinutes($menitBerlaku),
+            ]);
+
+            return [$pesanan, $pembayaran, true, $emailPembayaran];
+        });
+
+        if (! $baru) {
+            $pembayaran = $this->status($pembayaran);
+            if ($pembayaran->status !== 'pending' || filled($pembayaran->payment_url)) {
+                return $pembayaran->fresh(['transaksi.rincian', 'pesananOnline.transaksi']);
+            }
+        }
+
+        try {
+            $hasil = $this->duitku->buatPop([
+                'paymentAmount' => (int) round((float) $pesanan->total_bayar),
+                'merchantOrderId' => $pembayaran->merchant_order_id,
+                'productDetails' => 'Pesanan '.$pesanan->kode.' Soto Saben',
+                'additionalParam' => '',
+                'merchantUserInfo' => $emailPembayaran,
+                'customerVaName' => mb_substr($pesanan->nama, 0, 20),
+                'email' => $emailPembayaran,
+                'phoneNumber' => $pesanan->nomor_telepon,
+                'itemDetails' => $pesanan->rincian->map(fn ($rincian): array => [
+                    'name' => mb_substr($rincian->nama_menu, 0, 50),
+                    'price' => (int) round((float) $rincian->harga_jual),
+                    'quantity' => (int) $rincian->jumlah,
+                ])->values()->all(),
+                'callbackUrl' => route('api.duitku.callback'),
+                'returnUrl' => route('duitku.kembali', ['merchantOrderId' => $pembayaran->merchant_order_id]),
+                'expiryPeriod' => $this->sisaMenit($pembayaran->expires_at),
+            ]);
+            $this->simpanResponsePembuatan($pembayaran, $hasil, false);
+        } catch (DuitkuConnectionException $exception) {
+            Log::warning('Duitku POP request outcome is unknown for online order; keep and reuse merchant order id.', [
+                'payment_id' => $pembayaran->id,
+                'merchant_order_id' => $pembayaran->merchant_order_id,
+                'message' => $exception->getMessage(),
+            ]);
+        } catch (DuitkuResponseException $exception) {
+            if ($this->penolakanDefinitif($exception)) {
+                $pembayaran->update(['status' => 'failed', 'status_checked_at' => now()]);
+                throw ValidationException::withMessages(['pembayaran' => 'Duitku belum dapat membuat halaman pembayaran untuk pesanan ini. Coba kembali.']);
+            }
+            $this->logHasilAmbigu($pembayaran, $exception);
+        }
+
+        return $pembayaran->fresh(['transaksi.rincian', 'pesananOnline.transaksi']);
+    }
+
+    public function ulangiQrisKasir(PembayaranDuitku $pembayaran, Pengguna $kasir, string $idempotencyKey): PembayaranDuitku
+    {
+        $transaksi = $pembayaran->loadMissing('transaksi.rincian')->transaksi;
+        if (! $transaksi
+            || $pembayaran->jenis !== 'transaksi'
+            || $pembayaran->metode !== 'qris'
+            || (int) $transaksi->pengguna_id !== (int) $kasir->id
+            || ($pembayaran->kasir_id && (int) $pembayaran->kasir_id !== (int) $kasir->id)) {
+            throw ValidationException::withMessages(['pembayaran' => 'Pembayaran QRIS tidak dapat dibuat ulang.']);
+        }
+
+        $pembayaran = $this->status($pembayaran, true, true, true);
+        if ($pembayaran->status === 'paid') {
+            return $pembayaran;
+        }
+
+        $masaBerlakuHabis = ! $pembayaran->expires_at || $pembayaran->expires_at->lte(now());
+        if (filled($pembayaran->qr_string) && ! $masaBerlakuHabis && ! in_array($pembayaran->status, ['failed', 'expired'], true)) {
+            return $pembayaran;
+        }
+
+        if ($pembayaran->status === 'pending' && $masaBerlakuHabis) {
+            throw ValidationException::withMessages(['pembayaran' => 'Masa QR lama sudah lewat, tetapi Duitku masih memproses pembayaran. Periksa status lagi beberapa saat sebelum meminta QR baru.']);
+        }
+
+        $rincian = $transaksi->rincian
+            ->map(fn ($baris): array => ['menu_id' => (int) $baris->menu_id, 'jumlah' => (int) $baris->jumlah])
+            ->all();
+        if ($rincian === []) {
+            throw ValidationException::withMessages(['pembayaran' => 'Rincian transaksi QRIS tidak ditemukan.']);
+        }
+
+        $kunciPercobaan = $idempotencyKey;
+        $perluPembayaranBaru = in_array($pembayaran->status, ['failed', 'expired'], true);
+        if ($perluPembayaranBaru) {
+            $kunciPercobaan = bin2hex(random_bytes(16));
+        }
+
+        return $this->buatQrisKasir(
+            $rincian,
+            (float) $transaksi->diskon,
+            $kasir,
+            $kunciPercobaan,
+            $transaksi->catatan,
+        );
     }
 
     public function buatAtauGunakanPop(string $token): PembayaranDuitku
@@ -315,10 +525,11 @@ class LayananPembayaranDuitku
         $paymentCode = filled($callback['paymentCode'] ?? null) ? (string) $callback['paymentCode'] : null;
         $publisherOrderId = filled($callback['publisherOrderId'] ?? null) ? (string) $callback['publisherOrderId'] : null;
         $statusProvider = (string) ($callback['resultCode'] ?? '');
+        $kodeGagalProvider = $pembayaran->metode === 'pop' ? '02' : '01';
 
         if ($statusProvider === '00') {
             $this->terapkanStatus($pembayaran, 'paid', $reference, $paymentCode, $publisherOrderId);
-        } elseif ($statusProvider === '01') {
+        } elseif ($statusProvider === $kodeGagalProvider) {
             $statusTerminal = $pembayaran->expires_at?->lte(now()) ? 'expired' : 'failed';
             $this->terapkanStatus($pembayaran, $statusTerminal, $reference, $paymentCode, $publisherOrderId);
         } else {
@@ -328,12 +539,19 @@ class LayananPembayaranDuitku
         return true;
     }
 
-    public function status(PembayaranDuitku $pembayaran, bool $sinkronkan = true): PembayaranDuitku
+    public function status(
+        PembayaranDuitku $pembayaran,
+        bool $sinkronkan = true,
+        bool $lewatiCooldown = false,
+        bool $wajibVerifikasi = false,
+        ?Pengguna $penggunaPembatalan = null,
+        ?string $alasanPembatalan = null,
+    ): PembayaranDuitku
     {
         $pembayaran->refresh();
-        $bolehSinkron = $sinkronkan && DB::transaction(function () use ($pembayaran): bool {
+        $bolehSinkron = $sinkronkan && DB::transaction(function () use ($pembayaran, $lewatiCooldown): bool {
             $terkunci = PembayaranDuitku::query()->lockForUpdate()->find($pembayaran->id);
-            if (! $terkunci || $terkunci->status !== 'pending' || ! $this->bolehCekStatus($terkunci)) {
+            if (! $terkunci || $terkunci->status !== 'pending' || ! $this->bolehCekStatus($terkunci, $lewatiCooldown)) {
                 return false;
             }
 
@@ -357,6 +575,8 @@ class LayananPembayaranDuitku
                     isset($hasil['reference']) ? (string) $hasil['reference'] : null,
                     isset($hasil['paymentCode']) ? (string) $hasil['paymentCode'] : null,
                     isset($hasil['publisherOrderId']) ? (string) $hasil['publisherOrderId'] : null,
+                    $penggunaPembatalan,
+                    $alasanPembatalan,
                 );
             } catch (Throwable $exception) {
                 Log::warning('Tidak dapat memeriksa status pembayaran Duitku.', [
@@ -364,6 +584,9 @@ class LayananPembayaranDuitku
                     'merchant_order_id' => $pembayaran->merchant_order_id,
                     'message' => $exception->getMessage(),
                 ]);
+                if ($wajibVerifikasi) {
+                    throw ValidationException::withMessages(['pembayaran' => 'Status pembayaran Duitku belum dapat dipastikan. Periksa koneksi lalu coba lagi.']);
+                }
             }
         }
 
@@ -417,6 +640,7 @@ class LayananPembayaranDuitku
 
         return [
             'id' => $pembayaran->id,
+            'metode' => $pembayaran->metode,
             'status' => $pembayaran->status === 'paid' ? 'success' : $pembayaran->status,
             'merchant_order_id' => $pembayaran->merchant_order_id,
             'reference' => $pembayaran->reference,
@@ -464,6 +688,50 @@ class LayananPembayaranDuitku
             if ($this->penolakanDefinitif($exception)) {
                 $this->gagalkanPembuatan($pembayaran, 'Duitku menolak pembuatan QRIS.');
                 throw ValidationException::withMessages(['pembayaran' => 'Duitku belum dapat membuat QRIS. Pastikan kanal QRIS aktif dan coba kembali.']);
+            }
+            $this->logHasilAmbigu($pembayaran, $exception);
+        }
+
+        return $pembayaran->fresh(['transaksi.rincian']);
+    }
+
+    private function kirimPopKasir(PembayaranDuitku $pembayaran, Pengguna $kasir, string $emailKasir): PembayaranDuitku
+    {
+        $transaksi = $pembayaran->loadMissing('transaksi.rincian')->transaksi;
+        if (! $transaksi) {
+            throw ValidationException::withMessages(['pembayaran' => 'Transaksi pembayaran digital tidak ditemukan.']);
+        }
+
+        try {
+            $hasil = $this->duitku->buatPop([
+                'paymentAmount' => (int) round((float) $transaksi->total_bayar),
+                'merchantOrderId' => $pembayaran->merchant_order_id,
+                'productDetails' => 'Pembayaran '.$transaksi->kode_transaksi.' Soto Saben',
+                'additionalParam' => '',
+                'merchantUserInfo' => $emailKasir,
+                'customerVaName' => mb_substr($kasir->nama, 0, 20),
+                'email' => $emailKasir,
+                'phoneNumber' => '',
+                'itemDetails' => [[
+                    'name' => 'Pembayaran '.$transaksi->kode_transaksi,
+                    'price' => (int) round((float) $transaksi->total_bayar),
+                    'quantity' => 1,
+                ]],
+                'callbackUrl' => route('api.duitku.callback'),
+                'returnUrl' => route('duitku.kembali', ['merchantOrderId' => $pembayaran->merchant_order_id]),
+                'expiryPeriod' => $this->sisaMenit($pembayaran->expires_at),
+            ]);
+            $this->simpanResponsePembuatan($pembayaran, $hasil, false);
+        } catch (DuitkuConnectionException $exception) {
+            Log::warning('Duitku POP request outcome is unknown; keep and reuse merchant order id.', [
+                'payment_id' => $pembayaran->id,
+                'merchant_order_id' => $pembayaran->merchant_order_id,
+                'message' => $exception->getMessage(),
+            ]);
+        } catch (DuitkuResponseException $exception) {
+            if ($this->penolakanDefinitif($exception)) {
+                $this->gagalkanPembuatan($pembayaran, 'Duitku menolak halaman pembayaran digital.');
+                throw ValidationException::withMessages(['pembayaran' => 'Duitku belum dapat membuat halaman pembayaran. Pastikan kanal pembayaran aktif lalu coba kembali.']);
             }
             $this->logHasilAmbigu($pembayaran, $exception);
         }
@@ -527,8 +795,10 @@ class LayananPembayaranDuitku
         ?string $reference = null,
         ?string $paymentCode = null,
         ?string $publisherOrderId = null,
+        ?Pengguna $penggunaPembatalan = null,
+        ?string $alasanPembatalan = null,
     ): void {
-        DB::transaction(function () use ($pembayaran, $status, $reference, $paymentCode, $publisherOrderId): void {
+        DB::transaction(function () use ($pembayaran, $status, $reference, $paymentCode, $publisherOrderId, $penggunaPembatalan, $alasanPembatalan): void {
             $pembayaran = PembayaranDuitku::query()->lockForUpdate()->find($pembayaran->id);
             if (! $pembayaran) {
                 return;
@@ -555,7 +825,7 @@ class LayananPembayaranDuitku
                 }
 
                 if ($pembayaran->transaksi) {
-                    $this->layananTransaksi->selesaikanQrisMenunggu($pembayaran->transaksi);
+                    $this->layananTransaksi->selesaikanPembayaranDigitalMenunggu($pembayaran->transaksi);
                 } elseif ($pembayaran->pesananOnline) {
                     $jenisMetode = $pembayaran->metode === 'qris' ? 'qris' : 'duitku';
                     $kasirPemilik = $pembayaran->kasir;
@@ -594,7 +864,11 @@ class LayananPembayaranDuitku
                     'publisher_order_id' => $publisherOrderId ?? $pembayaran->publisher_order_id,
                 ]);
                 if ($pembayaran->transaksi?->status === 'menunggu_pembayaran') {
-                    $this->layananTransaksi->batalkan($pembayaran->transaksi, null, 'Pembayaran Duitku gagal atau kedaluwarsa.');
+                    $this->layananTransaksi->batalkan(
+                        $pembayaran->transaksi,
+                        $penggunaPembatalan,
+                        $alasanPembatalan ?? 'Pembayaran Duitku gagal atau kedaluwarsa.',
+                    );
                 }
             }
         }, 5);
@@ -605,8 +879,12 @@ class LayananPembayaranDuitku
         }
     }
 
-    private function bolehCekStatus(PembayaranDuitku $pembayaran): bool
+    private function bolehCekStatus(PembayaranDuitku $pembayaran, bool $lewatiCooldown = false): bool
     {
+        if ($lewatiCooldown) {
+            return true;
+        }
+
         $cooldown = max(15, (int) config('services.duitku.status_check_cooldown_seconds', 30));
 
         return ! $pembayaran->status_checked_at || $pembayaran->status_checked_at->lte(now()->subSeconds($cooldown));
@@ -617,7 +895,7 @@ class LayananPembayaranDuitku
         $amount = (float) $amount;
         if ($amount < 10000 || abs($amount - round($amount)) > 0.00001) {
             throw ValidationException::withMessages([
-                'pembayaran' => 'Duitku mensyaratkan pembayaran QRIS minimal Rp10.000 dalam nominal rupiah utuh.',
+                'pembayaran' => 'Pembayaran digital Duitku minimal Rp10.000 dengan nominal rupiah utuh.',
             ]);
         }
     }

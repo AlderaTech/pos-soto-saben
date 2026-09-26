@@ -68,7 +68,7 @@
                     <tr><td>Pelanggan</td><td>{{ $namaPelanggan }}</td></tr>
                 @endif
                 <tr><td>Kasir</td><td>{{ $transaksi->nama_kasir }}</td></tr>
-                <tr><td>Pembayaran</td><td>{{ strtoupper($transaksi->metode_pembayaran) }}</td></tr>
+                <tr><td>Pembayaran</td><td>{{ $transaksi->metode_pembayaran === 'tunai' ? 'TUNAI' : (in_array($transaksi->metode_pembayaran, ['qris', 'duitku', 'debit'], true) ? 'PEMBAYARAN DIGITAL' : strtoupper($transaksi->metode_pembayaran)) }}</td></tr>
             </tbody>
         </table>
 

@@ -93,7 +93,7 @@ class PosTest extends TestCase
         $this->actingAs($admin)
             ->get('/menu')
             ->assertOk()
-            ->assertSee('Workspace Menu')
+            ->assertSee('Menu & Bahan')
             ->assertSee('Soto Ayam')
             ->assertSee('Ayam Suwir');
     }
@@ -120,7 +120,9 @@ class PosTest extends TestCase
     public function test_pos_mempertahankan_cart_dan_pembayaran_saat_validasi_gagal(): void
     {
         $admin = $this->buatAdmin();
+        $kategori = KategoriMenu::query()->create(['nama' => 'Soto']);
         $menu = Menu::query()->create([
+            'kategori_menu_id' => $kategori->id,
             'nama' => 'Soto Ayam',
             'harga_jual' => 15000,
             'stok_menu' => 10,
@@ -132,34 +134,34 @@ class PosTest extends TestCase
             ->post('/pos', [
                 '_form_id' => 'pos-transaksi',
                 'filter_cari' => 'soto',
-                'filter_kategori' => 'Tanpa Kategori',
+                'filter_kategori' => (string) $kategori->id,
                 'jumlah' => [$menu->id => 2],
                 'diskon' => 1000,
                 'uang_diterima' => 10000,
-                'metode_pembayaran' => 'debit',
+                'metode_pembayaran' => 'tunai',
                 'catatan' => 'Makan di tempat.',
+                'idempotency_key' => str_repeat('a', 32),
             ])
             ->assertRedirect('/pos')
             ->assertSessionHasErrors('uang_diterima')
             ->assertSessionHas('_old_input._form_id', 'pos-transaksi')
             ->assertSessionHas('_old_input.filter_cari', 'soto')
-            ->assertSessionHas('_old_input.filter_kategori', 'Tanpa Kategori')
+            ->assertSessionHas('_old_input.filter_kategori', (string) $kategori->id)
             ->assertSessionHas('_old_input.jumlah.'.$menu->id, 2)
             ->assertSessionHas('_old_input.diskon', 1000)
             ->assertSessionHas('_old_input.uang_diterima', 10000)
-            ->assertSessionHas('_old_input.metode_pembayaran', 'debit')
+            ->assertSessionHas('_old_input.metode_pembayaran', 'tunai')
             ->assertSessionHas('_old_input.catatan', 'Makan di tempat.');
 
         $this->actingAs($admin)
             ->get('/pos')
             ->assertOk()
             ->assertSee('name="filter_cari" value="soto"', false)
-            ->assertSee('value="Tanpa Kategori" selected', false)
-            ->assertSee('name="jumlah['.$menu->id.']"', false)
-            ->assertSee('value="2"', false)
+            ->assertSee('value="'.$kategori->id.'" selected', false)
+            ->assertSee('"jumlah":2', false)
             ->assertSee('value="1000" data-uang-value', false)
             ->assertSee('value="10000" data-uang-value', false)
-            ->assertSee('value="debit" selected', false)
+            ->assertSee('value="tunai" selected', false)
             ->assertSee('Makan di tempat.');
     }
 
@@ -187,7 +189,7 @@ class PosTest extends TestCase
             ->get('/kategori-menu')
             ->assertOk()
             ->assertSee('value="Deskripsi yang sedang diedit"', false)
-            ->assertSee('value="" placeholder="Nama kategori" class="input-admin"', false);
+            ->assertSee('placeholder="Nama kategori" class="input-admin-ringkas w-full', false);
     }
 
     public function test_admin_dapat_menambah_menu_beserta_bahan_per_porsi(): void
@@ -283,6 +285,7 @@ class PosTest extends TestCase
                 'uang_diterima' => 50000,
                 'diskon' => 0,
                 'metode_pembayaran' => 'tunai',
+                'idempotency_key' => str_repeat('b', 32),
             ])
             ->assertCreated()
             ->assertJsonPath('message', 'Transaksi berhasil disimpan.')

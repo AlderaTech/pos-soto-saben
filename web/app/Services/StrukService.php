@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use App\Models\PengaturanToko;
 use App\Models\Transaksi;
@@ -8,7 +8,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 
-class LayananStruk
+class StrukService
 {
     public function unduh(Transaksi $transaksi, ?string $namaPelanggan = null): Response
     {

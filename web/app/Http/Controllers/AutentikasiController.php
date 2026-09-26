@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
-class PengendaliAutentikasi extends Controller
+class AutentikasiController extends Controller
 {
     public function tampilMasuk(): View
     {

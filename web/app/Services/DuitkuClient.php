@@ -1,12 +1,12 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-class KlienDuitku
+class DuitkuClient
 {
     public function pastikanSiap(): void
     {

@@ -195,7 +195,7 @@
                             <td class="whitespace-nowrap">{{ $transaksi->tanggal_transaksi->format('d/m/Y H:i') }}</td>
                             <td class="whitespace-nowrap text-right font-semibold text-zinc-950">Rp {{ number_format($transaksi->total_bayar, 0, ',', '.') }}</td>
                             <td>
-                                <span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : 'badge-dibatalkan' }}">{{ ucfirst($transaksi->status) }}</span>
+                                <span class="badge-status {{ $transaksi->status === 'selesai' ? 'badge-selesai' : ($transaksi->status === 'menunggu_pembayaran' ? 'badge-netral' : 'badge-dibatalkan') }}">{{ ucfirst(str_replace('_', ' ', $transaksi->status)) }}</span>
                             </td>
                             <td class="text-right"><a href="{{ route('transaksi.detail', $transaksi) }}" class="tautan-aksi whitespace-nowrap">Detail</a></td>
                         </tr>

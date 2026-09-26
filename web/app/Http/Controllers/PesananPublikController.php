@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Layanan\LayananPesananOnline;
-use App\Layanan\LayananPembayaranDuitku;
-use App\Layanan\LayananStruk;
+use App\Services\PesananOnlineService;
+use App\Services\PembayaranDuitkuService;
+use App\Services\StrukService;
 use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\PesananOnline;
@@ -15,7 +15,7 @@ use Illuminate\Http\Response;
 use Illuminate\View\View;
 use Illuminate\Validation\ValidationException;
 
-class PengendaliPesananPublik extends Controller
+class PesananPublikController extends Controller
 {
     public function katalog(Request $request): View
     {
@@ -72,7 +72,7 @@ class PengendaliPesananPublik extends Controller
         ]);
     }
 
-    public function buat(Request $request, LayananPesananOnline $layananPesananOnline): RedirectResponse
+    public function buat(Request $request, PesananOnlineService $layananPesananOnline): RedirectResponse
     {
         if ($request->filled('website')) {
             return back()->with('status', 'Jika pesanan sudah dikirim, tautan status akan ditampilkan.');
@@ -126,8 +126,8 @@ class PengendaliPesananPublik extends Controller
 
     public function status(
         string $token,
-        LayananPesananOnline $layananPesananOnline,
-        LayananPembayaranDuitku $layananPembayaranDuitku,
+        PesananOnlineService $layananPesananOnline,
+        PembayaranDuitkuService $layananPembayaranDuitku,
     ): Response
     {
         $pesanan = PesananOnline::query()
@@ -163,7 +163,7 @@ class PengendaliPesananPublik extends Controller
         ])->withHeaders($this->headerPrivat());
     }
 
-    public function bayarOnline(string $token, LayananPembayaranDuitku $layananPembayaranDuitku): RedirectResponse
+    public function bayarOnline(string $token, PembayaranDuitkuService $layananPembayaranDuitku): RedirectResponse
     {
         $pembayaran = $layananPembayaranDuitku->buatAtauGunakanPop($token);
         if (filled($pembayaran->payment_url)) {
@@ -175,7 +175,7 @@ class PengendaliPesananPublik extends Controller
             ->with('status', 'Pembayaran sedang diproses. Muat ulang status sebentar lagi sebelum mencoba kembali.');
     }
 
-    public function struk(string $token, LayananStruk $layananStruk)
+    public function struk(string $token, StrukService $layananStruk)
     {
         $pesanan = PesananOnline::query()
             ->with('transaksi.rincian')

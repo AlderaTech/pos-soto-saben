@@ -3,48 +3,49 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/utils/currency_input.dart';
-import '../../domain/entities/pembayaran_qris_duitku.dart';
+import '../../domain/entities/pembayaran_duitku.dart';
 
-Future<PembayaranQrisDuitku?> tampilkanDialogPembayaranQris(
+Future<PembayaranDuitku?> tampilkanDialogPembayaranDuitku(
   BuildContext context, {
-  required PembayaranQrisDuitku pembayaran,
-  required Future<PembayaranQrisDuitku> Function(
-    PembayaranQrisDuitku pembayaran,
-  )
+  required PembayaranDuitku pembayaran,
+  required Future<PembayaranDuitku> Function(PembayaranDuitku pembayaran)
   periksaStatus,
 }) {
-  return showDialog<PembayaranQrisDuitku>(
+  return showDialog<PembayaranDuitku>(
     context: context,
     barrierDismissible: true,
-    builder: (context) => _DialogPembayaranQris(
+    builder: (context) => _DialogPembayaranDuitku(
       pembayaran: pembayaran,
       periksaStatus: periksaStatus,
     ),
   );
 }
 
-class _DialogPembayaranQris extends StatefulWidget {
-  const _DialogPembayaranQris({
+class _DialogPembayaranDuitku extends StatefulWidget {
+  const _DialogPembayaranDuitku({
     required this.pembayaran,
     required this.periksaStatus,
   });
 
-  final PembayaranQrisDuitku pembayaran;
-  final Future<PembayaranQrisDuitku> Function(PembayaranQrisDuitku pembayaran)
+  final PembayaranDuitku pembayaran;
+  final Future<PembayaranDuitku> Function(PembayaranDuitku pembayaran)
   periksaStatus;
 
   @override
-  State<_DialogPembayaranQris> createState() => _DialogPembayaranQrisState();
+  State<_DialogPembayaranDuitku> createState() =>
+      _DialogPembayaranDuitkuState();
 }
 
-class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
-  late PembayaranQrisDuitku pembayaran = widget.pembayaran;
+class _DialogPembayaranDuitkuState extends State<_DialogPembayaranDuitku> {
+  late PembayaranDuitku pembayaran = widget.pembayaran;
   Timer? _timer;
   var _ticks = 0;
   var _sedangMemeriksa = false;
   String? _galatPemeriksaan;
+  String? _galatMembukaCheckout;
 
   @override
   void initState() {
@@ -70,13 +71,14 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
   Widget build(BuildContext context) {
     final isPending = pembayaran.menunggu;
     final isSuccess = pembayaran.berhasil;
+    final isLegacyQris = pembayaran.qrString?.trim().isNotEmpty == true;
     final title = isSuccess
         ? 'Pembayaran berhasil'
         : pembayaran.kedaluwarsa
-        ? 'QRIS kedaluwarsa'
+        ? (isLegacyQris ? 'QRIS kedaluwarsa' : 'Pembayaran kedaluwarsa')
         : pembayaran.gagal
         ? 'Pembayaran gagal'
-        : 'Bayar dengan QRIS';
+        : (isLegacyQris ? 'QRIS sebelumnya masih aktif' : 'Checkout Duitku');
     final color = isSuccess
         ? const Color(0xFF047857)
         : isPending
@@ -90,7 +92,7 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
             isSuccess
                 ? Icons.check_circle_outline
                 : isPending
-                ? Icons.qr_code_2
+                ? (isLegacyQris ? Icons.qr_code_2 : Icons.open_in_browser)
                 : Icons.error_outline,
             color: color,
           ),
@@ -110,7 +112,7 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
               ),
             ),
             const SizedBox(height: 12),
-            if (isPending && pembayaran.qrString?.isNotEmpty == true) ...[
+            if (isPending && isLegacyQris) ...[
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -141,9 +143,15 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
               ),
             ] else if (isPending &&
                 pembayaran.paymentUrl?.trim().isNotEmpty == true) ...[
-              SelectableText(
-                pembayaran.paymentUrl!,
+              const Text(
+                'Pilih metode pembayaran yang tersedia di halaman checkout Duitku.',
                 textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: _bukaCheckout,
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Buka checkout Duitku'),
               ),
               TextButton.icon(
                 onPressed: () async {
@@ -156,8 +164,14 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
                   );
                 },
                 icon: const Icon(Icons.copy_outlined),
-                label: const Text('Salin tautan pembayaran'),
+                label: const Text('Salin tautan checkout'),
               ),
+              if (_galatMembukaCheckout != null)
+                Text(
+                  _galatMembukaCheckout!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
             ] else ...[
               Icon(
                 isSuccess
@@ -171,10 +185,10 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
                 isSuccess
                     ? 'Duitku mengonfirmasi pembayaran.'
                     : pembayaran.kedaluwarsa
-                    ? 'QR telah berakhir. Buat pembayaran QRIS baru untuk mencoba lagi.'
+                    ? 'Batas waktu pembayaran telah berakhir. Buat checkout baru untuk mencoba lagi.'
                     : pembayaran.gagal
                     ? 'Pembayaran belum berhasil. Anda dapat mencoba kembali.'
-                    : 'QR pembayaran belum tersedia. Periksa status atau tutup dialog untuk mencoba lagi.',
+                    : 'Tautan checkout belum tersedia. Periksa status atau coba kembali beberapa saat lagi.',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -214,7 +228,7 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
               ],
               const SizedBox(height: 10),
               const Text(
-                'Menutup dialog tidak membatalkan pembayaran. QRIS tetap aktif sampai statusnya selesai atau kedaluwarsa.',
+                'Menutup dialog tidak membatalkan pembayaran. Checkout tetap aktif sampai statusnya selesai atau kedaluwarsa.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
@@ -256,6 +270,32 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
     final minutes = remaining.inMinutes.toString().padLeft(2, '0');
     final seconds = (remaining.inSeconds % 60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
+  }
+
+  Future<void> _bukaCheckout() async {
+    final uri = Uri.tryParse(pembayaran.paymentUrl?.trim() ?? '');
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      setState(() {
+        _galatMembukaCheckout = 'Tautan checkout Duitku tidak valid.';
+      });
+      return;
+    }
+
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      setState(() {
+        _galatMembukaCheckout = opened
+            ? null
+            : 'Checkout tidak dapat dibuka. Salin tautan dan buka melalui browser.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _galatMembukaCheckout =
+            'Checkout tidak dapat dibuka. Salin tautan dan buka melalui browser.';
+      });
+    }
   }
 
   Future<void> _periksa() async {

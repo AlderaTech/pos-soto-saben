@@ -131,7 +131,7 @@
                                             <span>Perbarui</span>
                                         </button>
                                     </form>
-                                    <form method="post" action="{{ route('kategori-menu.hapus', $kategori) }}" onsubmit="return confirm('Hapus kategori ini? Menu yang memakai kategori ini akan menjadi tanpa kategori.')">
+                                    <form method="post" action="{{ route('kategori-menu.hapus', $kategori) }}" data-confirm-title="Hapus kategori {{ $kategori->nama }}?" data-confirm-text="Menu yang memakai kategori ini akan menjadi tanpa kategori." data-confirm-button="Hapus kategori" data-confirm-variant="danger">
                                         @csrf
                                         @method('delete')
                                         <button class="tombol-bahaya min-h-10 gap-2 px-3" type="submit" aria-label="Hapus kategori {{ $kategori->nama }}">

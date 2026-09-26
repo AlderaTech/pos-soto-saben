@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Layanan\LayananAuditAktivitas;
-use App\Layanan\KonflikPembayaranQrisKasir;
-use App\Layanan\LayananTransaksi;
-use App\Layanan\LayananPembayaranDuitku;
-use App\Layanan\PengelolaGambarMenu;
+use App\Services\AuditAktivitasService;
+use App\Services\KonflikPembayaranQrisKasir;
+use App\Services\TransaksiService;
+use App\Services\PembayaranDuitkuService;
+use App\Services\GambarMenuService;
 use App\Models\AktivitasAdmin;
 use App\Models\Bahan;
 use App\Models\KategoriMenu;
@@ -31,7 +31,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-class PengendaliAdmin extends Controller
+class AdminController extends Controller
 {
     public function dasbor(): View
     {
@@ -66,19 +66,19 @@ class PengendaliAdmin extends Controller
             ->get()
             ->keyBy('metode_pembayaran');
         $grafikMetodePembayaran = collect([
-            'tunai' => 'Tunai',
-            'qris' => 'QRIS',
-            'debit' => 'Debit',
-            'duitku' => 'Duitku Online',
-        ])->map(function (string $label, string $metode) use ($dataMetodePembayaran): array {
-            $dataMetode = $dataMetodePembayaran->get($metode);
+            ['label' => 'Tunai', 'metode' => ['tunai']],
+            ['label' => 'Pembayaran Digital', 'metode' => ['qris', 'duitku', 'debit']],
+        ])->map(function (array $kelompok) use ($dataMetodePembayaran): array {
+            $baris = collect($kelompok['metode'])
+                ->map(fn (string $metode) => $dataMetodePembayaran->get($metode))
+                ->filter();
 
             return [
-                'label' => $label,
-                'jumlah_transaksi' => (int) ($dataMetode->jumlah_transaksi ?? 0),
-                'total_penjualan' => (float) ($dataMetode->total_penjualan ?? 0),
+                'label' => $kelompok['label'],
+                'jumlah_transaksi' => (int) $baris->sum('jumlah_transaksi'),
+                'total_penjualan' => (float) $baris->sum('total_penjualan'),
             ];
-        })->values();
+        });
 
         return view('admin.dasbor', [
             'menuHabis' => Menu::query()->where('stok_menu', '<=', 0)->orderBy('nama')->limit(5)->get(),
@@ -188,7 +188,7 @@ class PengendaliAdmin extends Controller
         ]);
     }
 
-    public function simpanMenu(Request $request, PengelolaGambarMenu $pengelolaGambarMenu, LayananAuditAktivitas $audit): RedirectResponse
+    public function simpanMenu(Request $request, GambarMenuService $pengelolaGambarMenu, AuditAktivitasService $audit): RedirectResponse
     {
         $data = $this->validasiMenu($request);
         $dataResep = $request->validate([
@@ -224,7 +224,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Menu berhasil disimpan.');
     }
 
-    public function perbaruiMenu(Request $request, Menu $menu, PengelolaGambarMenu $pengelolaGambarMenu, LayananAuditAktivitas $audit): RedirectResponse
+    public function perbaruiMenu(Request $request, Menu $menu, GambarMenuService $pengelolaGambarMenu, AuditAktivitasService $audit): RedirectResponse
     {
         $hargaLama = $menu->harga_jual;
         $data = $this->validasiMenu($request);
@@ -242,7 +242,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Menu berhasil diperbarui.');
     }
 
-    public function hapusMenu(Request $request, Menu $menu, PengelolaGambarMenu $pengelolaGambarMenu, LayananAuditAktivitas $audit): RedirectResponse
+    public function hapusMenu(Request $request, Menu $menu, GambarMenuService $pengelolaGambarMenu, AuditAktivitasService $audit): RedirectResponse
     {
         $memilikiReservasi = RincianPesananOnline::query()
             ->where('menu_id', $menu->id)
@@ -284,7 +284,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Bahan berhasil dihapus.');
     }
 
-    public function simpanResepMenu(Request $request, LayananAuditAktivitas $audit): RedirectResponse
+    public function simpanResepMenu(Request $request, AuditAktivitasService $audit): RedirectResponse
     {
         $data = $request->validate([
             'menu_id' => ['required', 'exists:menu,id'],
@@ -307,7 +307,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Resep menu berhasil disimpan.');
     }
 
-    public function hapusResepMenu(Request $request, ResepMenu $resepMenu, LayananAuditAktivitas $audit): RedirectResponse
+    public function hapusResepMenu(Request $request, ResepMenu $resepMenu, AuditAktivitasService $audit): RedirectResponse
     {
         $audit->catat($request->user(), 'resep.dihapus', 'Menghapus bahan dari resep menu.', $resepMenu, [
             'menu_id' => $resepMenu->menu_id,
@@ -325,7 +325,7 @@ class PengendaliAdmin extends Controller
         ]);
     }
 
-    public function simpanPengguna(Request $request, LayananAuditAktivitas $audit): RedirectResponse
+    public function simpanPengguna(Request $request, AuditAktivitasService $audit): RedirectResponse
     {
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
@@ -349,7 +349,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Pengguna berhasil disimpan.');
     }
 
-    public function perbaruiPengguna(Request $request, Pengguna $pengguna, LayananAuditAktivitas $audit): RedirectResponse
+    public function perbaruiPengguna(Request $request, Pengguna $pengguna, AuditAktivitasService $audit): RedirectResponse
     {
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
@@ -380,7 +380,7 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Pengguna berhasil diperbarui.');
     }
 
-    public function pos(Request $request, LayananPembayaranDuitku $layananPembayaranDuitku): View
+    public function pos(Request $request, PembayaranDuitkuService $layananPembayaranDuitku): View
     {
         $filter = $request->validate([
             'cari' => ['nullable', 'string', 'max:120'],
@@ -388,6 +388,7 @@ class PengendaliAdmin extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:30'],
             'pembayaran' => ['nullable', 'integer', 'min:1'],
+            'transaksi_terakhir' => ['nullable', 'integer', 'min:1'],
         ]);
         $menuFilter = [
             'cari' => $filter['cari'] ?? old('filter_cari', ''),
@@ -412,26 +413,92 @@ class PengendaliAdmin extends Controller
             ->whereHas('menu', fn ($menu) => $menu->where('status_aktif', true))
             ->orderBy('nama')
             ->get(['id', 'nama']);
-        $pembayaranQris = null;
-        if (! empty($filter['pembayaran'])) {
+        $pembayaranKasir = null;
+        $idPembayaranPos = $filter['pembayaran'] ?? PembayaranDuitku::query()
+            ->where('jenis', 'transaksi')
+            ->where('status', 'pending')
+            ->whereHas('transaksi', fn (Builder $transaksi) => $transaksi->where('pengguna_id', $request->user()->id))
+            ->latest('id')
+            ->value('id');
+        if ($idPembayaranPos) {
             $queryPembayaran = PembayaranDuitku::query()
                 ->with('transaksi.rincian')
-                ->whereKey($filter['pembayaran']);
+                ->whereKey($idPembayaranPos);
             if ($request->user()->adalahKasir()) {
                 $queryPembayaran->whereHas('transaksi', fn (Builder $transaksi) => $transaksi->where('pengguna_id', $request->user()->id));
             }
             $recordPembayaran = $layananPembayaranDuitku->status($queryPembayaran->firstOrFail());
-            $pembayaranQris = (object) [
+            $pembayaranKasir = (object) [
                 'id' => $recordPembayaran->id,
                 'status' => $recordPembayaran->status === 'paid' ? 'success' : $recordPembayaran->status,
+                'metode' => $recordPembayaran->metode,
                 'idempotency_key' => $this->kunciPercobaanPosPembayaran($request, $recordPembayaran->id, $request->user()),
                 'status_url' => route('pos.pembayaran.status', ['pembayaran' => $recordPembayaran->id]),
                 'kode_transaksi' => $recordPembayaran->transaksi?->kode_transaksi ?? '—',
                 'total' => (float) $recordPembayaran->amount,
-                'qr_string' => $recordPembayaran->qr_string,
+                'payment_url' => $recordPembayaran->payment_url,
                 'expires_at' => $recordPembayaran->expires_at,
             ];
         }
+
+        $pembayaranPosMenunggu = PembayaranDuitku::query()
+            ->with('transaksi:id,kode_transaksi,pengguna_id')
+            ->where('jenis', 'transaksi')
+            ->where('status', 'pending')
+            ->whereHas('transaksi', fn (Builder $transaksi) => $transaksi->where('pengguna_id', $request->user()->id))
+            ->orderByDesc('id')
+            ->get();
+        $pembayaranPosTerminal = PembayaranDuitku::query()
+            ->where('jenis', 'transaksi')
+            ->whereIn('status', ['paid', 'failed', 'expired'])
+            ->whereHas('transaksi', fn (Builder $transaksi) => $transaksi->where('pengguna_id', $request->user()->id))
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get(['id', 'status', 'idempotency_key']);
+        $pembayaranPosUntukRekonsiliasi = $pembayaranPosMenunggu
+            ->concat($pembayaranPosTerminal)
+            ->unique('id')
+            ->values();
+        $kunciPembayaranPos = PembayaranDuitkuIdempotensi::query()
+            ->where('kasir_id', $request->user()->id)
+            ->whereIn('pembayaran_duitku_id', $pembayaranPosUntukRekonsiliasi->modelKeys())
+            ->get(['pembayaran_duitku_id', 'idempotency_key'])
+            ->groupBy('pembayaran_duitku_id');
+        $pembayaranPosUntukRekonsiliasi = $pembayaranPosUntukRekonsiliasi->map(fn (PembayaranDuitku $record) => (object) [
+            'id' => $record->id,
+            'status' => $record->status,
+            'idempotency_keys' => collect([$record->idempotency_key])
+                ->merge($kunciPembayaranPos->get($record->id, collect())->pluck('idempotency_key'))
+                ->filter()
+                ->unique()
+                ->values(),
+        ]);
+        $pembayaranPosMenunggu = $pembayaranPosMenunggu->map(fn (PembayaranDuitku $record) => (object) [
+            'id' => $record->id,
+            'kode_transaksi' => $record->transaksi?->kode_transaksi ?? '—',
+            'total' => (float) $record->amount,
+            'payment_url' => $record->payment_url,
+            'expires_at' => $record->expires_at,
+            'status_url' => route('pos', ['pembayaran' => $record->id]),
+        ]);
+
+        $idTransaksiTerbaru = $filter['transaksi_terakhir'] ?? session('pos_transaksi_id');
+        $transaksiTerbaru = null;
+        if ($idTransaksiTerbaru) {
+            $queryTransaksiTerbaru = Transaksi::query()
+                ->with('rincian')
+                ->whereKey((int) $idTransaksiTerbaru);
+            if ($request->user()->adalahKasir()) {
+                $queryTransaksiTerbaru->where('pengguna_id', $request->user()->id);
+            }
+            $transaksiTerbaru = $queryTransaksiTerbaru->first();
+        }
+        $kunciPercobaanTunaiTerakhir = Transaksi::query()
+            ->where('pengguna_id', $request->user()->id)
+            ->where('metode_pembayaran', 'tunai')
+            ->whereNotNull('idempotency_key')
+            ->latest('id')
+            ->value('idempotency_key');
 
         return view('admin.pos', [
             'daftarMenu' => $daftarMenu,
@@ -442,7 +509,11 @@ class PengendaliAdmin extends Controller
             'menuHasMore' => $daftarMenuHalaman->hasMorePages(),
             'menuApiUrl' => route('pos.menu'),
             'menuFilter' => $menuFilter,
-            'pembayaran' => $pembayaranQris,
+            'pembayaran' => $pembayaranKasir,
+            'pembayaranPosMenunggu' => $pembayaranPosMenunggu,
+            'pembayaranPosUntukRekonsiliasi' => $pembayaranPosUntukRekonsiliasi,
+            'transaksiTerbaru' => $transaksiTerbaru,
+            'kunciPercobaanTunaiTerakhir' => $kunciPercobaanTunaiTerakhir,
             'idempotencyKey' => bin2hex(random_bytes(16)),
         ]);
     }
@@ -538,15 +609,15 @@ class PengendaliAdmin extends Controller
 
     public function simpanTransaksi(
         Request $request,
-        LayananTransaksi $layananTransaksi,
-        LayananPembayaranDuitku $layananPembayaranDuitku,
+        TransaksiService $layananTransaksi,
+        PembayaranDuitkuService $layananPembayaranDuitku,
     ): RedirectResponse
     {
         $data = $request->validate([
             'jumlah' => ['required', 'array'],
             'uang_diterima' => ['required', 'numeric', 'min:0'],
             'diskon' => ['nullable', 'numeric', 'min:0'],
-            'metode_pembayaran' => ['required', Rule::in(['tunai', 'qris', 'debit'])],
+            'metode_pembayaran' => ['required', Rule::in(['tunai', 'duitku'])],
             'catatan' => ['nullable', 'string'],
             'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
         ]);
@@ -556,13 +627,13 @@ class PengendaliAdmin extends Controller
             ->values()
             ->all();
 
-        if ($data['metode_pembayaran'] === 'qris') {
+        if ($data['metode_pembayaran'] === 'duitku') {
             if ((float) $data['uang_diterima'] !== 0.0) {
-                return back()->withErrors(['uang_diterima' => 'Untuk QRIS, nominal diterima harus nol; nilai transaksi dihitung dari keranjang.'])->withInput();
+                return back()->withErrors(['uang_diterima' => 'Untuk pembayaran digital, nominal diterima harus nol; nilai transaksi dihitung dari keranjang.'])->withInput();
             }
 
             try {
-                $pembayaran = $layananPembayaranDuitku->buatQrisKasir(
+                $pembayaran = $layananPembayaranDuitku->buatPopKasir(
                     $rincian,
                     (float) ($data['diskon'] ?? 0),
                     $request->user(),
@@ -576,9 +647,15 @@ class PengendaliAdmin extends Controller
                     ->withInput();
             }
 
+            if ($pembayaran->status === 'pending' && filled($pembayaran->payment_url)) {
+                return redirect()->away($pembayaran->payment_url);
+            }
+
             return redirect()
                 ->route('pos', ['pembayaran' => $pembayaran->id, 'percobaan' => $data['idempotency_key']])
-                ->with('status', 'Transaksi menunggu pembayaran QRIS Duitku.');
+                ->with('status', $pembayaran->status === 'pending'
+                    ? 'Halaman pembayaran Duitku sedang disiapkan. Periksa status sebelum mencoba kembali.'
+                    : 'Status pembayaran sudah berubah. Periksa ringkasan transaksi.');
         }
 
         try {
@@ -590,6 +667,7 @@ class PengendaliAdmin extends Controller
                 $request->user(),
                 $data['idempotency_key'],
                 $data['catatan'] ?? null,
+                true,
             );
         } catch (KonflikPembayaranQrisKasir $exception) {
             return redirect()
@@ -599,8 +677,8 @@ class PengendaliAdmin extends Controller
         }
 
         return redirect()
-            ->route('transaksi.detail', $transaksi)
-            ->with('status', 'Transaksi berhasil disimpan.')
+            ->route('pos', ['transaksi_terakhir' => $transaksi->id])
+            ->with('status', 'Pembayaran tunai berhasil. Form POS siap untuk transaksi berikutnya.')
             ->with('pos_attempt_clear_key', $data['idempotency_key']);
     }
 
@@ -618,22 +696,134 @@ class PengendaliAdmin extends Controller
     public function detailTransaksi(Transaksi $transaksi): View
     {
         return view('admin.detail-transaksi', [
-            'transaksi' => $transaksi->load('rincian', 'pemakaianBahan'),
+            'transaksi' => $transaksi->load('rincian', 'pemakaianBahan', 'pembayaranDuitku', 'pesananOnline.pembayaranDuitku'),
             'pengaturanToko' => PengaturanToko::query()->first(),
         ]);
     }
 
-    public function batalkanTransaksi(Request $request, Transaksi $transaksi, LayananTransaksi $layananTransaksi, LayananAuditAktivitas $audit): RedirectResponse
+    public function batalkanTransaksi(
+        Request $request,
+        Transaksi $transaksi,
+        TransaksiService $layananTransaksi,
+        AuditAktivitasService $audit,
+        PembayaranDuitkuService $layananPembayaranDuitku,
+    ): RedirectResponse
     {
         $data = $request->validate([
             'alasan_pembatalan' => ['required', 'string', 'min:5', 'max:1000'],
         ]);
-        $transaksi = $layananTransaksi->batalkan($transaksi, $request->user(), $data['alasan_pembatalan']);
-        $audit->catat($request->user(), 'transaksi.dibatalkan', "Membatalkan transaksi {$transaksi->kode_transaksi}.", $transaksi, [
-            'alasan_pembatalan' => $data['alasan_pembatalan'],
-        ]);
+        $this->batalkanTransaksiDenganAlasan($request, $transaksi, $data['alasan_pembatalan'], $layananTransaksi, $layananPembayaranDuitku, $audit);
 
         return back()->with('status', 'Transaksi berhasil dibatalkan dan stok dikembalikan.');
+    }
+
+    public function batalkanTransaksiPos(
+        Request $request,
+        Transaksi $transaksi,
+        TransaksiService $layananTransaksi,
+        AuditAktivitasService $audit,
+        PembayaranDuitkuService $layananPembayaranDuitku,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'alasan_pembatalan' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+        $this->batalkanTransaksiDenganAlasan($request, $transaksi, $data['alasan_pembatalan'], $layananTransaksi, $layananPembayaranDuitku, $audit);
+
+        return redirect()->route('pos', ['transaksi_terakhir' => $transaksi->id])
+            ->with('status', 'Transaksi berhasil dibatalkan dan stok dikembalikan.');
+    }
+
+    public function batalkanPembayaranPos(
+        Request $request,
+        int $pembayaran,
+        TransaksiService $layananTransaksi,
+        PembayaranDuitkuService $layananPembayaranDuitku,
+        AuditAktivitasService $audit,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'alasan_pembatalan' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+        $pengguna = $request->user();
+        $record = PembayaranDuitku::query()->with('transaksi')->findOrFail($pembayaran);
+        abort_unless($record->transaksi && in_array($record->metode, ['qris', 'pop'], true), 404);
+        if ($pengguna->adalahKasir() && (int) $record->transaksi->pengguna_id !== (int) $pengguna->id) {
+            abort(403);
+        }
+
+        $statusSebelum = $record->status;
+        $record = $layananPembayaranDuitku->status($record, true, true, true, $pengguna, $data['alasan_pembatalan']);
+        $transaksi = $record->transaksi;
+
+        if ($record->status === 'pending') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'pembayaran' => 'Pembayaran masih aktif dan masih dapat dibayar. Transaksi belum dibatalkan; tunggu sampai Duitku menyatakan pembayaran gagal atau kedaluwarsa.',
+            ]);
+        }
+
+        if ($record->status === 'paid') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'pembayaran' => 'Pembayaran digital sudah berhasil. Proses pengembalian dana melalui Duitku sebelum membatalkan transaksi.',
+            ]);
+        }
+
+        $transaksi = $transaksi
+            ? $layananTransaksi->batalkan($transaksi, $pengguna, $data['alasan_pembatalan'])
+            : null;
+
+        if ($statusSebelum === 'pending' && $transaksi?->status === 'dibatalkan') {
+            $audit->catat($pengguna, 'transaksi.dibatalkan', "Membatalkan transaksi {$transaksi->kode_transaksi} setelah verifikasi Duitku.", $transaksi, [
+                'alasan_pembatalan' => $transaksi->alasan_pembatalan,
+                'status_pembayaran' => $record->status,
+            ]);
+        }
+
+        return redirect()->route('pos', [
+            'pembayaran' => $record->id,
+            'percobaan' => $record->idempotency_key,
+        ])->with('status', 'Pembayaran digital sudah tidak dapat dilanjutkan. Transaksi dibatalkan dan stok dikembalikan.');
+    }
+
+    private function batalkanTransaksiDenganAlasan(
+        Request $request,
+        Transaksi $transaksi,
+        string $alasan,
+        TransaksiService $layananTransaksi,
+        PembayaranDuitkuService $layananPembayaranDuitku,
+        AuditAktivitasService $audit,
+    ): Transaksi {
+        $statusSebelum = $transaksi->status;
+        $idPesananOnline = $transaksi->pesananOnline()->value('id');
+        $pembayaran = PembayaranDuitku::query()
+            ->where('status', 'pending')
+            ->where(function ($query) use ($transaksi, $idPesananOnline): void {
+                $query->where('transaksi_id', $transaksi->id);
+                if ($idPesananOnline) {
+                    $query->orWhere('pesanan_online_id', $idPesananOnline);
+                }
+            })
+            ->first();
+        if ($pembayaran) {
+            $pembayaran = $layananPembayaranDuitku->status($pembayaran, true, true, true, $request->user(), $alasan);
+            if ($pembayaran->status === 'pending') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'transaksi' => 'Pembayaran masih aktif dan masih dapat dibayar. Tunggu sampai Duitku menyatakan gagal atau kedaluwarsa sebelum membatalkan.',
+                ]);
+            }
+            if ($pembayaran->status === 'paid') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'transaksi' => 'Pembayaran digital sudah berhasil. Proses pengembalian dana melalui Duitku sebelum membatalkan transaksi.',
+                ]);
+            }
+        }
+
+        $transaksi = $layananTransaksi->batalkan($transaksi, $request->user(), $alasan);
+        if ($statusSebelum !== 'dibatalkan') {
+            $audit->catat($request->user(), 'transaksi.dibatalkan', "Membatalkan transaksi {$transaksi->kode_transaksi}.", $transaksi, [
+                'alasan_pembatalan' => $transaksi->alasan_pembatalan,
+            ]);
+        }
+
+        return $transaksi;
     }
 
     public function laporanHarian(Request $request): View
@@ -750,7 +940,7 @@ class PengendaliAdmin extends Controller
                         $transaksi->kode_transaksi,
                         $transaksi->tanggal_transaksi->format('Y-m-d H:i:s'),
                         $transaksi->nama_kasir,
-                        $transaksi->metode_pembayaran,
+                        $transaksi->metode_pembayaran === 'tunai' ? 'Tunai' : (in_array($transaksi->metode_pembayaran, ['qris', 'duitku', 'debit'], true) ? 'Pembayaran Digital' : $transaksi->metode_pembayaran),
                         $transaksi->subtotal,
                         $transaksi->diskon,
                         $transaksi->total_bayar,
@@ -786,7 +976,7 @@ class PengendaliAdmin extends Controller
         return view('admin.qr-menu', ['urlPesan' => $urlPesan]);
     }
 
-    public function simpanPengaturan(Request $request, LayananAuditAktivitas $audit): RedirectResponse
+    public function simpanPengaturan(Request $request, AuditAktivitasService $audit): RedirectResponse
     {
         $data = $request->validate([
             'nama_toko' => ['required', 'string', 'max:255'],
@@ -831,8 +1021,10 @@ class PengendaliAdmin extends Controller
             $query->where('status', $filter['status']);
         }
 
-        if (in_array($filter['metode_pembayaran'], ['tunai', 'qris', 'debit', 'duitku'], true)) {
+        if ($filter['metode_pembayaran'] === 'tunai') {
             $query->where('metode_pembayaran', $filter['metode_pembayaran']);
+        } elseif ($filter['metode_pembayaran'] === 'digital') {
+            $query->whereIn('metode_pembayaran', ['qris', 'duitku', 'debit']);
         }
 
         if ($filter['kasir'] !== '') {
@@ -895,7 +1087,7 @@ class PengendaliAdmin extends Controller
         $request->validate([
             'cari' => ['nullable', 'string', 'max:120'],
             'status' => ['nullable', Rule::in(['semua', 'selesai', 'dibatalkan', 'menunggu_pembayaran'])],
-            'metode_pembayaran' => ['nullable', Rule::in(['semua', 'tunai', 'qris', 'debit', 'duitku'])],
+            'metode_pembayaran' => ['nullable', Rule::in(['semua', 'tunai', 'digital'])],
             'kasir' => ['nullable', 'integer', 'exists:pengguna,id'],
             'tanggal_dari' => ['nullable', 'date_format:Y-m-d'],
             'tanggal_sampai' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:tanggal_dari'],

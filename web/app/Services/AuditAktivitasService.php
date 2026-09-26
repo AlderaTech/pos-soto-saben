@@ -1,12 +1,12 @@
 <?php
 
-namespace App\Layanan;
+namespace App\Services;
 
 use App\Models\AktivitasAdmin;
 use App\Models\Pengguna;
 use Illuminate\Database\Eloquent\Model;
 
-class LayananAuditAktivitas
+class AuditAktivitasService
 {
     /**
      * @param  array<string, mixed>  $metadata

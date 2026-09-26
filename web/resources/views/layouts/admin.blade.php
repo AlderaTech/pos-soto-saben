@@ -69,7 +69,7 @@
                     <div class="truncate text-sm font-semibold text-zinc-900">{{ auth()->user()->nama ?? 'Pengguna' }}</div>
                     <div class="mt-0.5 truncate text-xs text-zinc-500">{{ ucfirst(auth()->user()->peran ?? 'admin') }}</div>
                 </div>
-                <form method="post" action="{{ route('keluar') }}" class="shrink-0 lg:block" onsubmit="return confirm('Keluar dari sesi admin?')">
+                <form method="post" action="{{ route('keluar') }}" class="shrink-0 lg:block" data-confirm-title="Keluar dari sesi admin?" data-confirm-text="Anda akan keluar dari panel admin dan perlu masuk kembali untuk melanjutkan." data-confirm-button="Keluar" data-confirm-variant="neutral">
                     @csrf
                     <button class="tombol-sekunder lg:w-full">Keluar</button>
                 </form>
@@ -85,7 +85,7 @@
             </header>
 
             @if (session('status'))
-                <div class="admin-flash admin-flash-sukses mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900" role="status">{{ session('status') }}</div>
+                <div class="admin-flash admin-flash-sukses mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900" role="status" data-admin-toast="{{ session('status') }}">{{ session('status') }}</div>
             @endif
 
             @if ($errors->any())

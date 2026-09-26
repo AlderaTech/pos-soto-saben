@@ -7,54 +7,114 @@
         $kategoriAktif = $formAktif ? old('filter_kategori', $menuFilter['kategori_id'] ?? '') : ($menuFilter['kategori_id'] ?? '');
     @endphp
 
+    @if (session()->has('pos_attempt_rekey'))
+        <span hidden data-pos-attempt-rekey-from="{{ data_get(session('pos_attempt_rekey'), 'from') }}" data-pos-attempt-rekey-to="{{ data_get(session('pos_attempt_rekey'), 'to') }}" data-pos-attempt-rekey-payment-id="{{ data_get(session('pos_attempt_rekey'), 'payment_id') }}" data-pos-cashier-id="{{ auth()->id() }}"></span>
+    @endif
+    @php
+        $kunciPercobaanTunaiSelesai = session('pos_attempt_clear_key')
+            ?? (($transaksiTerbaru?->metode_pembayaran === 'tunai')
+                ? $transaksiTerbaru->idempotency_key
+                : $kunciPercobaanTunaiTerakhir);
+    @endphp
+    @if (filled($kunciPercobaanTunaiSelesai))
+        <span hidden data-pos-attempt-clear-key="{{ $kunciPercobaanTunaiSelesai }}" data-pos-cashier-id="{{ auth()->id() }}"></span>
+    @endif
+    @foreach ($pembayaranPosUntukRekonsiliasi as $pembayaranTersimpan)
+        <span hidden data-pos-committed-payment-id="{{ $pembayaranTersimpan->id }}" data-pos-committed-payment-keys="{{ $pembayaranTersimpan->idempotency_keys->toJson() }}" data-pos-cashier-id="{{ auth()->id() }}"></span>
+    @endforeach
+
     @if (isset($pembayaran) && $pembayaran)
         @php
             $pembayaranMenunggu = $pembayaran->status === 'pending';
             $labelStatusPembayaran = match ($pembayaran->status) {
                 'success' => 'Pembayaran berhasil',
                 'failed' => 'Pembayaran gagal',
-                'expired' => 'QRIS kedaluwarsa',
+                'expired' => 'Pembayaran kedaluwarsa',
                 default => 'Menunggu pembayaran',
             };
         @endphp
-        <section class="panel-admin mb-5 border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70" data-pos-payment data-status-url="{{ $pembayaran->status_url }}" data-status="{{ $pembayaran->status }}" data-qr-string="{{ $pembayaran->qr_string ?? '' }}" data-pos-payment-id="{{ $pembayaran->id }}" data-pos-payment-key="{{ $pembayaran->idempotency_key ?? '' }}" data-pos-cashier-id="{{ auth()->id() }}" aria-labelledby="judul-pembayaran-pos">
-            <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
-                @if ($pembayaranMenunggu)
-                    <div class="mx-auto flex w-full max-w-64 shrink-0 flex-col items-center rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:mx-0">
-                        <canvas class="aspect-square w-full max-w-56" data-pos-payment-qr aria-label="QRIS pembayaran transaksi"></canvas>
-                        <p class="mt-2 text-center text-xs text-zinc-500" data-pos-payment-qr-message role="status" aria-live="polite">Menyiapkan QRIS…</p>
-                    </div>
-                @else
-                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl {{ $pembayaran->status === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}" aria-hidden="true">
-                        @if ($pembayaran->status === 'success')<x-lucide-circle-check class="h-6 w-6" />@else<x-lucide-info class="h-6 w-6" />@endif
-                    </span>
-                @endif
-                <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Pembayaran kasir</p>
-                        <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ $pembayaran->status === 'success' ? 'bg-emerald-100 text-emerald-900' : ($pembayaranMenunggu ? 'bg-amber-100 text-amber-950' : 'bg-zinc-100 text-zinc-800') }}" data-pos-payment-badge>{{ $labelStatusPembayaran }}</span>
-                    </div>
-                    <h2 id="judul-pembayaran-pos" class="mt-2 text-lg font-bold text-zinc-950">{{ $pembayaranMenunggu ? 'Pindai QRIS untuk membayar' : $labelStatusPembayaran }}</h2>
-                    <p class="mt-1 text-sm text-zinc-600">Transaksi <strong class="text-zinc-900">{{ $pembayaran->kode_transaksi }}</strong></p>
-                    <p class="mt-2 text-xl font-bold tabular-nums text-emerald-900">Rp {{ number_format($pembayaran->total, 0, ',', '.') }}</p>
-                    @if ($pembayaranMenunggu && $pembayaran->expires_at)
-                        <p class="mt-2 text-sm text-zinc-600">QR berlaku sampai {{ \Illuminate\Support\Carbon::parse($pembayaran->expires_at)->format('d/m/Y H:i') }}.</p>
-                    @endif
-                    <p class="mt-3 text-sm leading-5 text-zinc-600" data-pos-payment-message role="status" aria-live="polite">
-                        {{ $pembayaranMenunggu ? 'Menunggu konfirmasi Duitku. Jangan tutup halaman ini sampai pembayaran terkonfirmasi.' : ($pembayaran->status === 'success' ? 'Pembayaran telah dikonfirmasi dan transaksi tersimpan.' : 'Pembayaran belum berhasil. Periksa status terbaru sebelum memulai transaksi lain.') }}
-                    </p>
-                    <div class="mt-4 flex flex-wrap gap-2">
-                        @if ($pembayaranMenunggu)
-                            <button type="button" class="tombol-sekunder min-h-10" data-pos-payment-refresh><x-lucide-refresh-cw class="mr-2 h-4 w-4" aria-hidden="true" />Perbarui status</button>
-                        @endif
-                        <a href="{{ route('pos') }}" class="{{ $pembayaranMenunggu ? 'tombol-sekunder' : 'tombol-utama' }} min-h-10">{{ $pembayaranMenunggu ? 'Kembali ke POS' : 'Lanjutkan ke POS' }}</a>
-                    </div>
+        <section class="panel-admin mb-5 border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70" data-pos-payment data-status-url="{{ $pembayaran->status_url }}" data-status="{{ $pembayaran->status }}" data-pos-payment-method="{{ $pembayaran->metode }}" data-pos-payment-id="{{ $pembayaran->id }}" data-pos-payment-key="{{ $pembayaran->idempotency_key ?? '' }}" data-pos-cashier-id="{{ auth()->id() }}" aria-labelledby="judul-pembayaran-pos">
+            <div class="{{ $pembayaranMenunggu ? 'grid max-w-6xl gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,1fr)]' : 'max-w-4xl' }}">
+                <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Pembayaran kasir</p>
+                    <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ $pembayaran->status === 'success' ? 'bg-emerald-100 text-emerald-900' : ($pembayaranMenunggu ? 'bg-amber-100 text-amber-950' : 'bg-zinc-100 text-zinc-800') }}" data-pos-payment-badge>{{ $labelStatusPembayaran }}</span>
                 </div>
+                <h2 id="judul-pembayaran-pos" class="mt-2 text-lg font-bold text-zinc-950">{{ $pembayaranMenunggu ? 'Pilih metode pembayaran di Duitku' : $labelStatusPembayaran }}</h2>
+                <p class="mt-1 text-sm text-zinc-600">Transaksi <strong class="text-zinc-900">{{ $pembayaran->kode_transaksi }}</strong></p>
+                <p class="mt-2 text-xl font-bold tabular-nums text-emerald-900">Rp {{ number_format($pembayaran->total, 0, ',', '.') }}</p>
+                @if ($pembayaranMenunggu && $pembayaran->expires_at)
+                    <p class="mt-2 text-sm text-zinc-600">Batas pembayaran {{ \Illuminate\Support\Carbon::parse($pembayaran->expires_at)->format('d/m/Y H:i:s') }}.</p>
+                @endif
+                <p class="mt-3 text-sm leading-5 text-zinc-600" data-pos-payment-message role="status" aria-live="polite">
+                    {{ $pembayaranMenunggu ? 'Pembayaran masih aktif di Duitku. Gunakan checkout untuk menyelesaikan pembayaran atau periksa statusnya.' : ($pembayaran->status === 'success' ? 'Pembayaran telah dikonfirmasi dan transaksi tersimpan.' : 'Pembayaran tidak selesai. Status ini sudah diverifikasi Duitku; Anda dapat kembali ke kasir.') }}
+                </p>
+                @if ($pembayaranMenunggu)
+                    <div class="mt-4 flex flex-wrap items-center gap-2" data-pos-payment-pending-actions>
+                        @if (filled($pembayaran->payment_url) && (! $pembayaran->expires_at || $pembayaran->expires_at->gt(now())))
+                            <a href="{{ $pembayaran->payment_url }}" target="_blank" rel="noopener" class="tombol-utama min-h-10" data-pos-payment-checkout>Buka checkout Duitku</a>
+                        @elseif ($pembayaran->metode === 'qris')
+                            <p class="max-w-2xl text-sm text-amber-900">Pembayaran QRIS dari percobaan lama masih menunggu. QR tidak ditampilkan di POS; periksa status. Pembatalan dilakukan otomatis setelah Duitku menyatakan gagal atau kedaluwarsa.</p>
+                        @elseif ($pembayaran->expires_at && $pembayaran->expires_at->lte(now()))
+                            <p class="max-w-2xl text-sm text-amber-900">Batas waktu lokal terlewati. Periksa status terbaru dari Duitku; transaksi tetap menunggu selama pembayaran dinyatakan aktif.</p>
+                        @else
+                            <p class="max-w-2xl text-sm text-amber-900">Halaman checkout belum tersedia. Status diperiksa otomatis; coba buka kembali setelah halaman siap.</p>
+                        @endif
+                        <button type="button" class="tombol-sekunder min-h-10" data-pos-payment-refresh><x-lucide-refresh-cw class="mr-2 h-4 w-4" aria-hidden="true" />Periksa status</button>
+                    </div>
+                @endif
+                <div class="mt-4 {{ $pembayaranMenunggu ? 'hidden' : '' }}" data-pos-payment-continue-wrap>
+                    <a href="{{ route('pos') }}" class="tombol-utama min-h-10" data-pos-payment-continue>{{ $pembayaran->status === 'success' ? 'Transaksi baru' : 'Kembali ke POS' }}</a>
+                </div>
+                </div>
+                @if ($pembayaranMenunggu)
+                    <aside class="mt-4 w-full self-start rounded-xl border border-amber-200 bg-amber-50/80 p-4 xl:mt-0" data-pos-payment-cancel-note aria-label="Informasi pembayaran yang menunggu">
+                        <p class="font-semibold text-amber-950">Pesanan ini masih menunggu pembayaran</p>
+                        <p class="mt-2 text-sm leading-relaxed text-amber-900">Checkout Duitku tetap aktif dan pesanan ini masih dapat dibayar. Stoknya sudah disisihkan. Anda dapat membuat transaksi berikutnya di kasir tanpa menutup checkout ini.</p>
+                    </aside>
+                @endif
             </div>
         </section>
     @endif
 
-    <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form data-pos-cashier-id="{{ auth()->id() }}" data-pos-clear-attempt="{{ $errors->any() && ! $errors->has('idempotency_key') && ! request()->filled('pembayaran') ? 'true' : 'false' }}" data-pos-menu-url="{{ route('pos.menu') }}" data-pos-page="1" data-pos-per-page="24" data-pos-has-more="{{ $menuHasMore ? 'true' : 'false' }}">
+    @if ($transaksiTerbaru && ! ($transaksiTerbaru->metode_pembayaran === 'tunai' && $transaksiTerbaru->status === 'selesai'))
+        <section class="panel-admin mb-5 border-emerald-200" aria-labelledby="judul-transaksi-pos-terbaru">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Transaksi terakhir</p>
+                    <h2 id="judul-transaksi-pos-terbaru" class="mt-1 text-lg font-bold text-zinc-950">
+                        {{ $transaksiTerbaru->status === 'dibatalkan' ? 'Transaksi dibatalkan' : 'Transaksi tunai berhasil' }}
+                    </h2>
+                    <p class="mt-1 text-sm text-zinc-600">{{ $transaksiTerbaru->kode_transaksi }} · {{ $transaksiTerbaru->tanggal_transaksi->format('d/m/Y H:i') }}</p>
+                </div>
+                <span class="badge-status {{ $transaksiTerbaru->status === 'selesai' ? 'badge-selesai' : 'badge-dibatalkan' }}">{{ ucfirst(str_replace('_', ' ', $transaksiTerbaru->status)) }}</span>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100 pt-4">
+                <div class="text-sm">
+                    <span class="text-zinc-500">Total bayar</span>
+                    <strong class="ml-2 tabular-nums text-zinc-950">Rp {{ number_format($transaksiTerbaru->total_bayar, 0, ',', '.') }}</strong>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <a href="#pos-kasir-form" class="tombol-utama min-h-10">Transaksi baru</a>
+                    <a href="{{ route('transaksi.detail', $transaksiTerbaru) }}" class="tombol-sekunder min-h-10">Lihat detail</a>
+                </div>
+            </div>
+            @if ($transaksiTerbaru->status === 'dibatalkan')
+                <p class="mt-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700">Alasan: {{ $transaksiTerbaru->alasan_pembatalan ?: '—' }}</p>
+            @elseif ($transaksiTerbaru->metode_pembayaran === 'tunai')
+                <form method="post" action="{{ route('pos.transaksi.batalkan', $transaksiTerbaru) }}" class="mt-4 rounded-xl border border-red-200 bg-red-50/70 p-4" data-confirm-title="Batalkan transaksi tunai {{ $transaksiTerbaru->kode_transaksi }}?" data-confirm-text="Stok akan dikembalikan setelah transaksi ini berhasil dibatalkan." data-confirm-button="Batalkan transaksi" data-confirm-variant="danger">
+                    @csrf
+                    <label for="alasan-batal-transaksi-pos" class="label-admin block text-red-950">Alasan pembatalan</label>
+                    <textarea id="alasan-batal-transaksi-pos" name="alasan_pembatalan" class="input-admin mt-1 border-red-200 focus:border-red-400 focus:ring-red-100" rows="2" minlength="5" maxlength="1000" placeholder="Tuliskan alasan pembatalan" required>{{ old('alasan_pembatalan') }}</textarea>
+                    @error('alasan_pembatalan')<p class="mt-1 text-sm text-red-800" role="alert">{{ $message }}</p>@enderror
+                    @error('transaksi')<p class="mt-1 text-sm text-red-800" role="alert">{{ $message }}</p>@enderror
+                    <button type="submit" class="tombol-bahaya mt-3 min-h-10">Batalkan transaksi tunai</button>
+                </form>
+            @endif
+        </section>
+    @endif
+
+    <form id="pos-kasir-form" method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form data-pos-cashier-id="{{ auth()->id() }}" data-pos-clear-attempt="{{ $errors->any() && ! $errors->has('idempotency_key') && ! request()->filled('pembayaran') ? 'true' : 'false' }}" data-pos-menu-url="{{ route('pos.menu') }}" data-pos-page="1" data-pos-per-page="24" data-pos-has-more="{{ $menuHasMore ? 'true' : 'false' }}">
         @csrf
         <input type="hidden" name="_form_id" value="pos-transaksi">
         <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
@@ -239,9 +299,10 @@
                     <label for="metode-pembayaran-pos" class="label-admin block">Metode Pembayaran</label>
                     <select id="metode-pembayaran-pos" name="metode_pembayaran" class="input-admin mt-1" data-pos-payment-method>
                         <option value="tunai" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'tunai')>Tunai</option>
-                        <option value="qris" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'qris')>QRIS</option>
-                        <option value="debit" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'debit')>Debit</option>
+                        <option value="duitku" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'duitku')>Pembayaran Digital</option>
                     </select>
+                    <p class="mt-1 text-xs leading-relaxed text-zinc-500" data-pos-payment-help-cash>Bayar langsung di tempat. Masukkan jumlah uang yang diterima.</p>
+                    <p class="mt-1 hidden text-xs leading-relaxed text-zinc-500" data-pos-payment-help-digital>Pilih QRIS, transfer bank, e-wallet, atau metode lain yang aktif di checkout Duitku. Minimal Rp10.000.</p>
                 </div>
                 <div>
                     <label for="catatan-pos" class="label-admin block">Catatan</label>
