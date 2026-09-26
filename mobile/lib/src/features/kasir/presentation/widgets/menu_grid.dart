@@ -83,6 +83,7 @@ class MenuGrid extends StatelessWidget {
 
 class MenuCard extends StatelessWidget {
   const MenuCard({
+    super.key,
     required this.controller,
     required this.menu,
     required this.quantity,

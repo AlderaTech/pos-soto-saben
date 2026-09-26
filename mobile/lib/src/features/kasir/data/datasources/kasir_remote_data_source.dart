@@ -31,14 +31,17 @@ class KasirRemoteDataSource {
     String? search,
     int? kategoriId,
   }) async {
+    final normalizedSearch = search?.trim();
     final data = await _client.getJson(
       '/menu',
       token: token,
       queryParameters: {
         'page': page,
         'per_page': perPage,
-        if (search?.trim().isNotEmpty == true) 'search': search!.trim(),
-        if (kategoriId != null) 'kategori_id': kategoriId,
+        'search': ?(normalizedSearch?.isNotEmpty == true
+            ? normalizedSearch
+            : null),
+        'kategori_id': ?kategoriId,
       },
     );
 
@@ -123,7 +126,7 @@ class KasirRemoteDataSource {
         'uang_diterima': uangDiterima,
         'diskon': 0,
         'metode_pembayaran': metodePembayaran,
-        if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+        'idempotency_key': ?idempotencyKey,
       },
       pesanFallback: 'Transaksi gagal disimpan.',
     );

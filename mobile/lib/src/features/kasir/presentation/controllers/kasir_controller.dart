@@ -410,7 +410,7 @@ class KasirController extends ChangeNotifier {
 
     try {
       final result = _repository is KasirRepositoryBerhalaman
-          ? await (_repository as KasirRepositoryBerhalaman).ambilMenuHalaman(
+          ? await _repository.ambilMenuHalaman(
               _token,
               page: page,
               perPage: 50,
@@ -525,14 +525,13 @@ class KasirController extends ChangeNotifier {
     _notify();
     try {
       final result = _repository is KasirRepositoryBerhalaman
-          ? await (_repository as KasirRepositoryBerhalaman)
-                .ambilTransaksiHalaman(
-                  _token,
-                  page: page,
-                  perPage: 25,
-                  search: pencarianTransaksi,
-                  status: statusTransaksi,
-                )
+          ? await _repository.ambilTransaksiHalaman(
+              _token,
+              page: page,
+              perPage: 25,
+              search: pencarianTransaksi,
+              status: statusTransaksi,
+            )
           : await _legacyTransactionPage(page);
       if (_disposed || request != _transaksiRequest) return;
       daftarTransaksi = append
@@ -644,12 +643,7 @@ class KasirController extends ChangeNotifier {
         final end = start + 50 < ids.length ? start + 50 : ids.length;
         final chunk = ids.sublist(start, end);
         if (_repository is KasirRepositoryBerhalaman) {
-          active.addAll(
-            await (_repository as KasirRepositoryBerhalaman).ambilMenuUntukId(
-              _token,
-              chunk,
-            ),
-          );
+          active.addAll(await _repository.ambilMenuUntukId(_token, chunk));
         } else {
           final allMenus = await _repository.ambilMenu(_token);
           final chunkIds = chunk.toSet();
@@ -954,8 +948,9 @@ class KasirController extends ChangeNotifier {
     final conflictId = attempt.conflictPaymentId;
     if (conflictId != null) {
       final recovered = await _reconcilePaymentId(conflictId);
-      if (recovered != null && (recovered.menunggu || recovered.berhasil))
+      if (recovered != null && (recovered.menunggu || recovered.berhasil)) {
         return recovered;
+      }
       // The cached active value predates reconciliation. After a terminal
       // foreign invoice, checking it again would clear this local attempt.
       active = null;

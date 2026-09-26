@@ -106,6 +106,7 @@ class _FakeKasirRepository implements KasirRepository {
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+    String? idempotencyKey,
   }) async => _transaksi;
 
   static final _transaksi = TransaksiKasir(
@@ -155,5 +156,6 @@ class _RefreshKasirRepository implements KasirRepository {
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+    String? idempotencyKey,
   }) async => _FakeKasirRepository._transaksi;
 }
