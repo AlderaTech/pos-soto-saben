@@ -1,116 +1,298 @@
 @extends('layouts.admin', ['judul' => 'Transaksi POS'])
 
 @section('konten')
-    @php($formAktif = old('_form_id') === 'pos-transaksi')
+    @php
+        $formAktif = old('_form_id') === 'pos-transaksi';
+        $kataCariAktif = $formAktif ? old('filter_cari', $menuFilter['cari'] ?? '') : ($menuFilter['cari'] ?? '');
+        $kategoriAktif = $formAktif ? old('filter_kategori', $menuFilter['kategori_id'] ?? '') : ($menuFilter['kategori_id'] ?? '');
+    @endphp
 
-    <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form>
+    @if (isset($pembayaran) && $pembayaran)
+        @php
+            $pembayaranMenunggu = $pembayaran->status === 'pending';
+            $labelStatusPembayaran = match ($pembayaran->status) {
+                'success' => 'Pembayaran berhasil',
+                'failed' => 'Pembayaran gagal',
+                'expired' => 'QRIS kedaluwarsa',
+                default => 'Menunggu pembayaran',
+            };
+        @endphp
+        <section class="panel-admin mb-5 border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70" data-pos-payment data-status-url="{{ $pembayaran->status_url }}" data-status="{{ $pembayaran->status }}" data-qr-string="{{ $pembayaran->qr_string ?? '' }}" aria-labelledby="judul-pembayaran-pos">
+            <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
+                @if ($pembayaranMenunggu)
+                    <div class="mx-auto flex w-full max-w-64 shrink-0 flex-col items-center rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:mx-0">
+                        <canvas class="aspect-square w-full max-w-56" data-pos-payment-qr aria-label="QRIS pembayaran transaksi"></canvas>
+                        <p class="mt-2 text-center text-xs text-zinc-500" data-pos-payment-qr-message role="status" aria-live="polite">Menyiapkan QRIS…</p>
+                    </div>
+                @else
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl {{ $pembayaran->status === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}" aria-hidden="true">
+                        @if ($pembayaran->status === 'success')<x-lucide-circle-check class="h-6 w-6" />@else<x-lucide-info class="h-6 w-6" />@endif
+                    </span>
+                @endif
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Pembayaran kasir</p>
+                        <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ $pembayaran->status === 'success' ? 'bg-emerald-100 text-emerald-900' : ($pembayaranMenunggu ? 'bg-amber-100 text-amber-950' : 'bg-zinc-100 text-zinc-800') }}" data-pos-payment-badge>{{ $labelStatusPembayaran }}</span>
+                    </div>
+                    <h2 id="judul-pembayaran-pos" class="mt-2 text-lg font-bold text-zinc-950">{{ $pembayaranMenunggu ? 'Pindai QRIS untuk membayar' : $labelStatusPembayaran }}</h2>
+                    <p class="mt-1 text-sm text-zinc-600">Transaksi <strong class="text-zinc-900">{{ $pembayaran->kode_transaksi }}</strong></p>
+                    <p class="mt-2 text-xl font-bold tabular-nums text-emerald-900">Rp {{ number_format($pembayaran->total, 0, ',', '.') }}</p>
+                    @if ($pembayaranMenunggu && $pembayaran->expires_at)
+                        <p class="mt-2 text-sm text-zinc-600">QR berlaku sampai {{ \Illuminate\Support\Carbon::parse($pembayaran->expires_at)->format('d/m/Y H:i') }}.</p>
+                    @endif
+                    <p class="mt-3 text-sm leading-5 text-zinc-600" data-pos-payment-message role="status" aria-live="polite">
+                        {{ $pembayaranMenunggu ? 'Menunggu konfirmasi Duitku. Jangan tutup halaman ini sampai pembayaran terkonfirmasi.' : ($pembayaran->status === 'success' ? 'Pembayaran telah dikonfirmasi dan transaksi tersimpan.' : 'Pembayaran belum berhasil. Periksa status terbaru sebelum memulai transaksi lain.') }}
+                    </p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        @if ($pembayaranMenunggu)
+                            <button type="button" class="tombol-sekunder min-h-10" data-pos-payment-refresh><x-lucide-refresh-cw class="mr-2 h-4 w-4" aria-hidden="true" />Perbarui status</button>
+                        @endif
+                        <a href="{{ route('pos') }}" class="{{ $pembayaranMenunggu ? 'tombol-sekunder' : 'tombol-utama' }} min-h-10">{{ $pembayaranMenunggu ? 'Kembali ke POS' : 'Lanjutkan ke POS' }}</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+    @endif
+
+    <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form data-pos-menu-url="{{ route('pos.menu') }}" data-pos-page="1" data-pos-per-page="24" data-pos-has-more="{{ $menuHasMore ? 'true' : 'false' }}">
         @csrf
         <input type="hidden" name="_form_id" value="pos-transaksi">
-        <section class="panel-admin h-max">
-            <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="hidden" data-pos-selection-inputs aria-hidden="true"></div>
+
+        <section class="panel-admin order-2 min-w-0 overflow-hidden xl:order-none">
+            <div class="mb-5 flex flex-col gap-3 border-b border-emerald-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <h2 class="judul-panel">Pilih Menu</h2>
-                    <p class="teks-redup mt-1">Masukkan jumlah pada menu yang dipesan pelanggan.</p>
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Kasir</p>
+                    <h2 class="judul-panel mt-1 text-lg sm:text-xl">Pilih Menu</h2>
+                    <p class="teks-redup mt-1">Masukkan jumlah menu yang dipesan pelanggan.</p>
                 </div>
-                <span class="badge-status badge-netral">{{ $daftarMenu->count() }} menu aktif</span>
+                <span class="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                    <span class="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                    <span data-pos-menu-count>{{ $daftarMenu->count() }}</span> menu ditampilkan
+                </span>
             </div>
-            <div class="mb-5 grid gap-3 md:grid-cols-[1fr_220px_auto]">
-                <input type="search" name="filter_cari" value="{{ $formAktif ? old('filter_cari') : '' }}" placeholder="Cari menu" class="input-admin" data-pos-filter-cari>
-                <select name="filter_kategori" class="input-admin" data-pos-filter-kategori>
-                    <option value="" @selected(($formAktif ? old('filter_kategori') : '') === '')>Semua kategori</option>
-                    @foreach ($menuPerKategori->keys() as $namaKategori)
-                        <option value="{{ $namaKategori }}" @selected(($formAktif ? old('filter_kategori') : '') === $namaKategori)>{{ $namaKategori }}</option>
-                    @endforeach
-                </select>
-                <button type="button" class="tombol-sekunder" data-pos-filter-reset>Reset</button>
+
+            <div class="mb-5 space-y-4">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <label class="sr-only" for="pos-menu-search">Cari menu</label>
+                    <div class="relative min-w-0 flex-1">
+                        <x-lucide-search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-700" aria-hidden="true" />
+                        <input id="pos-menu-search" type="search" name="filter_cari" value="{{ $kataCariAktif }}" maxlength="120" placeholder="Cari nama menu..." class="input-admin pl-10" data-pos-filter-cari>
+                    </div>
+                    <button type="button" class="tombol-sekunder shrink-0" data-pos-filter-reset>
+                        <x-lucide-rotate-ccw class="mr-2 h-4 w-4" aria-hidden="true" />
+                        Reset
+                    </button>
+                </div>
+
+                <div>
+                    <div class="mb-2 flex items-center justify-between gap-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-zinc-500">Kategori</span>
+                        <span class="text-xs text-zinc-400">Pilih untuk menyaring menu</span>
+                    </div>
+                    <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2" role="group" aria-label="Filter kategori menu">
+                        <button type="button" class="pos-category-chip {{ $kategoriAktif === '' ? 'pos-category-chip-aktif' : '' }} shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-emerald-100" data-pos-category-chip data-pos-category-value="" aria-pressed="{{ $kategoriAktif === '' ? 'true' : 'false' }}">
+                            Semua
+                        </button>
+                        @foreach ($daftarKategori as $kategori)
+                            <button type="button" class="pos-category-chip {{ (string) $kategoriAktif === (string) $kategori->id ? 'pos-category-chip-aktif' : '' }} shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-emerald-100" data-pos-category-chip data-pos-category-value="{{ $kategori->id }}" aria-pressed="{{ (string) $kategoriAktif === (string) $kategori->id ? 'true' : 'false' }}">
+                                {{ $kategori->nama }}
+                            </button>
+                        @endforeach
+                    </div>
+                    <label class="sr-only" for="pos-filter-kategori">Kategori menu terpilih</label>
+                    <select id="pos-filter-kategori" name="filter_kategori" class="sr-only" data-pos-filter-kategori aria-hidden="true" tabindex="-1">
+                        <option value="" @selected($kategoriAktif === '')>Semua kategori</option>
+                        @foreach ($daftarKategori as $kategori)
+                            <option value="{{ $kategori->id }}" @selected((string) $kategoriAktif === (string) $kategori->id)>{{ $kategori->nama }}</option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
-            <div class="mb-4 hidden rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4 text-sm text-zinc-500" data-pos-filter-empty>
-                Tidak ada menu yang cocok dengan filter.
+
+            <div class="mb-4 hidden rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-5 py-8 text-center text-sm text-emerald-900" data-pos-filter-empty role="status" aria-live="polite">
+                <span class="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-white text-emerald-700 shadow-sm" aria-hidden="true"><x-lucide-search-x class="h-5 w-5" /></span>
+                <p class="mt-3 font-semibold">Tidak ada menu yang cocok</p>
+                <p class="mt-1 text-emerald-900/75">Coba ubah kata kunci atau kategori yang dipilih.</p>
+                <button type="button" class="tombol-sekunder mt-4" data-pos-filter-clear>Hapus filter</button>
             </div>
-            <div class="space-y-6">
+
+            <div class="space-y-7" data-pos-catalog aria-busy="false">
                 @forelse ($menuPerKategori as $namaKategori => $daftarMenuKategori)
-                    <section data-pos-section data-kategori="{{ $namaKategori }}">
-                        <div class="mb-3 flex items-center justify-between gap-3 border-b border-zinc-100 pb-2">
-                            <h3 class="text-sm font-bold uppercase tracking-wide text-zinc-700">{{ $namaKategori }}</h3>
-                            <span class="badge-status badge-netral">{{ $daftarMenuKategori->count() }} menu</span>
+                    @php($kategoriGrup = $daftarMenuKategori->first()?->kategori)
+                    <section data-pos-section data-kategori-id="{{ $kategoriGrup?->id ?? '' }}">
+                        <div class="mb-3 flex items-center justify-between gap-3">
+                            <h3 class="text-sm font-bold text-zinc-800">{{ $namaKategori }}</h3>
+                            <span class="text-xs font-medium text-zinc-400">{{ $daftarMenuKategori->count() }} menu</span>
                         </div>
-                        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                        <div class="pos-menu-grid grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                             @foreach ($daftarMenuKategori as $menu)
-                                <label class="pos-menu-card {{ $menu->stok_menu <= 0 ? 'opacity-60' : '' }}" data-pos-item data-nama="{{ $menu->nama }}" data-kategori="{{ $namaKategori }}" data-harga="{{ $menu->harga_jual }}" data-stok="{{ $menu->stok_menu }}">
-                                    <div class="mb-3 aspect-[4/3] overflow-hidden rounded-md bg-zinc-100">
+                                @php($inputJumlahId = 'jumlah-pos-'.$menu->id)
+                                <article class="pos-menu-card group min-w-0 {{ $menu->stok_menu <= 0 ? 'opacity-70' : '' }}" data-pos-item data-menu-id="{{ $menu->id }}" data-nama="{{ $menu->nama }}" data-kategori="{{ $namaKategori }}" data-kategori-id="{{ $menu->kategori_menu_id ?? '' }}" data-harga="{{ $menu->harga_jual }}" data-stok="{{ $menu->stok_menu }}" data-gambar="{{ $menu->gambar_url }}">
+                                    <div class="mb-3 aspect-[4/3] overflow-hidden rounded-lg bg-emerald-50">
                                         @if ($menu->gambar_url)
-                                            <img src="{{ $menu->gambar_url }}" alt="{{ $menu->nama }}" class="h-full w-full object-cover">
+                                            <img src="{{ $menu->gambar_url }}" alt="{{ $menu->nama }}" loading="lazy" class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]">
                                         @else
-                                            <div class="flex h-full w-full items-center justify-center text-xs font-semibold text-zinc-400">Tanpa gambar</div>
+                                            <div class="flex h-full flex-col items-center justify-center gap-2 text-emerald-800/60">
+                                                <x-lucide-utensils class="h-7 w-7" aria-hidden="true" />
+                                                <span class="text-xs font-medium">Foto belum tersedia</span>
+                                            </div>
                                         @endif
                                     </div>
                                     <div class="flex min-h-24 flex-col justify-between gap-3">
                                         <div class="min-w-0">
-                                            <div class="truncate text-sm font-semibold text-zinc-950">{{ $menu->nama }}</div>
-                                            <div class="mt-1 text-sm font-medium text-emerald-700">Rp {{ number_format($menu->harga_jual, 0, ',', '.') }}</div>
-                                            <div class="mt-1 text-xs {{ $menu->stok_menu <= 0 ? 'font-semibold text-red-600' : 'text-zinc-500' }}">{{ $menu->stok_menu <= 0 ? 'Stok habis' : 'Stok '.$menu->stok_menu }}</div>
+                                            <h4 class="truncate text-sm font-bold text-zinc-900" title="{{ $menu->nama }}">{{ $menu->nama }}</h4>
+                                            <p class="mt-1 text-sm font-bold text-emerald-800">Rp {{ number_format($menu->harga_jual, 0, ',', '.') }}</p>
+                                            <p class="mt-1 text-xs {{ $menu->stok_menu <= 0 ? 'font-semibold text-red-700' : 'text-zinc-500' }}" @if ($menu->stok_menu <= 0) role="status" @endif>
+                                                {{ $menu->stok_menu <= 0 ? 'Stok habis' : 'Stok tersedia: '.$menu->stok_menu }}
+                                            </p>
                                         </div>
-                                        <div class="flex items-center justify-between gap-3">
-                                            <span class="text-xs font-medium text-zinc-500">Jumlah</span>
-                                            <input name="jumlah[{{ $menu->id }}]" type="number" min="0" max="{{ $menu->stok_menu }}" value="{{ $formAktif ? old('jumlah.'.$menu->id, 0) : 0 }}" placeholder="0" class="input-admin-ringkas w-20 text-right" data-pos-jumlah @disabled($menu->stok_menu <= 0)>
+                                        <div class="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">
+                                            <label for="{{ $inputJumlahId }}" class="text-xs font-semibold text-zinc-600">Jumlah</label>
+                                            <input id="{{ $inputJumlahId }}" type="number" min="0" max="{{ $menu->stok_menu }}" value="{{ $formAktif ? old('jumlah.'.$menu->id, 0) : 0 }}" placeholder="0" aria-label="Jumlah {{ $menu->nama }}" class="input-admin-ringkas w-20 text-right" data-pos-jumlah @disabled($menu->stok_menu <= 0)>
                                         </div>
                                     </div>
-                                </label>
+                                </article>
                             @endforeach
                         </div>
                     </section>
                 @empty
-                    <div class="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-6 text-sm text-zinc-500 sm:col-span-2 lg:col-span-3 2xl:col-span-4">
-                        Belum ada menu aktif untuk transaksi.
+                    <div class="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/50 p-8 text-center sm:col-span-2 lg:col-span-3 2xl:col-span-4">
+                        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-emerald-700 shadow-sm" aria-hidden="true"><x-lucide-utensils class="h-6 w-6" /></span>
+                        <p class="mt-3 text-sm font-semibold text-zinc-800">Belum ada menu aktif</p>
+                        <p class="mt-1 text-sm text-zinc-500">Menu aktif akan muncul di sini untuk ditambahkan ke pesanan.</p>
                     </div>
                 @endforelse
             </div>
+
+            <div class="mt-4 hidden rounded-xl border border-emerald-100 bg-emerald-50/50 px-4 py-3 text-sm text-emerald-900" data-pos-loading role="status" aria-live="polite">
+                <span class="inline-flex items-center gap-2"><span class="h-4 w-4 animate-spin rounded-full border-2 border-emerald-700/30 border-t-emerald-700" aria-hidden="true"></span>Memuat menu…</span>
+            </div>
+            <div class="mt-4 hidden rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-900" data-pos-load-error role="alert">
+                <p class="font-semibold">Menu belum dapat dimuat.</p>
+                <p class="mt-1">Periksa koneksi lalu coba lagi. Menu yang sudah dipilih tetap tersimpan.</p>
+                <button type="button" class="tombol-sekunder mt-3 border-red-200 text-red-800 hover:bg-white" data-pos-retry>Muat ulang menu</button>
+            </div>
+            <div class="mt-5 hidden" data-pos-more-wrap>
+                <button type="button" class="tombol-sekunder min-h-11 w-full" data-pos-load-more>Tampilkan menu lainnya</button>
+            </div>
+            <p class="sr-only" data-pos-fetch-status role="status" aria-live="polite"></p>
         </section>
 
-        <section class="panel-admin h-max lg:sticky lg:top-6">
-            <h2 class="judul-panel">Pembayaran</h2>
-            <div class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+        <section class="panel-admin order-1 min-w-0 border-emerald-100 bg-white xl:sticky xl:top-6 xl:order-none">
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Pembayaran</p>
+                    <h2 class="judul-panel mt-1 text-lg">Ringkasan Pesanan</h2>
+                </div>
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-800">
+                    <x-lucide-receipt-text class="h-5 w-5" aria-hidden="true" />
+                </span>
+            </div>
+
+            <div class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-4">
                 <div class="flex items-center justify-between gap-3">
-                    <div class="text-sm font-semibold text-zinc-950">Ringkasan Pesanan</div>
-                    <div class="text-xs font-medium text-zinc-500"><span data-pos-total-item>0</span> item</div>
+                    <div class="text-sm font-semibold text-zinc-900">Keranjang</div>
+                    <div class="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800"><span data-pos-total-item>0</span> item</div>
                 </div>
-                <button type="button" class="tombol-sekunder mt-3 w-full" data-pos-kosongkan>Kosongkan Keranjang</button>
-                <div class="mt-3 space-y-2" data-pos-ringkasan>
-                    <p class="text-sm text-zinc-500">Belum ada menu dipilih.</p>
+                <button type="button" class="tombol-sekunder mt-3 w-full" data-pos-kosongkan>
+                    <x-lucide-trash-2 class="mr-2 h-4 w-4" aria-hidden="true" />
+                    Kosongkan Keranjang
+                </button>
+                <div class="mt-3 max-h-56 space-y-3 overflow-y-auto rounded-lg focus:outline-none focus:ring-4 focus:ring-emerald-100" data-pos-ringkasan role="region" tabindex="0" aria-label="Menu yang dipilih">
+                    <div class="py-3 text-center">
+                        <span class="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-700" aria-hidden="true"><x-lucide-shopping-basket class="h-5 w-5" /></span>
+                        <p class="mt-2 text-sm font-semibold text-zinc-700">Keranjang masih kosong</p>
+                        <p class="mt-1 text-xs text-zinc-500">Pilih menu dan masukkan jumlah untuk mulai.</p>
+                    </div>
                 </div>
-                <div class="mt-3 space-y-2 border-t border-zinc-200 pt-3 text-sm">
+                <div class="mt-4 space-y-2 border-t border-emerald-100 pt-4 text-sm">
                     <div class="flex justify-between gap-3">
                         <span class="text-zinc-500">Subtotal</span>
-                        <span class="font-semibold text-zinc-950" data-pos-subtotal>Rp 0</span>
+                        <span class="font-semibold text-zinc-900" data-pos-subtotal>Rp 0</span>
                     </div>
-                    <div class="flex justify-between gap-3">
-                        <span class="text-zinc-500">Total Bayar</span>
-                        <span class="font-bold text-emerald-700" data-pos-total-bayar>Rp 0</span>
+                    <div class="flex justify-between gap-3 rounded-lg bg-white px-3 py-2.5">
+                        <span class="font-semibold text-zinc-700">Total Bayar</span>
+                        <span class="font-bold text-emerald-800" data-pos-total-bayar>Rp 0</span>
                     </div>
                     <div class="flex justify-between gap-3">
                         <span class="text-zinc-500">Kembali</span>
-                        <span class="font-semibold text-zinc-950" data-pos-kembali>Rp 0</span>
+                        <span class="font-semibold text-zinc-900" data-pos-kembali>Rp 0</span>
                     </div>
                 </div>
             </div>
+
             @error('rincian')
                 <p class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{{ $message }}</p>
             @enderror
 
-            <x-field-uang id="diskon-pos" name="diskon" label="Diskon" :value="0" :use-old="$formAktif" placeholder="Masukkan diskon" class="mt-4 block" />
-            <x-field-uang id="uang-diterima-pos" name="uang_diterima" label="Uang Diterima" :use-old="$formAktif" placeholder="Masukkan uang diterima" class="mt-4 block" required />
-            @error('uang_diterima')
-                <p class="mt-2 text-sm font-medium text-red-700">{{ $message }}</p>
-            @enderror
-            <label class="label-admin mt-4 block">Metode Pembayaran</label>
-            <select name="metode_pembayaran" class="input-admin mt-1">
-                <option value="tunai" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'tunai')>Tunai</option>
-                <option value="qris" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'qris')>QRIS</option>
-                <option value="debit" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'debit')>Debit</option>
-            </select>
-            <label class="label-admin mt-4 block">Catatan</label>
-            <textarea name="catatan" placeholder="Tambahkan catatan transaksi" class="input-admin mt-1" rows="3">{{ $formAktif ? old('catatan') : '' }}</textarea>
-            <button class="tombol-utama mt-5 w-full" data-pos-submit>Simpan Transaksi</button>
+            <div class="mt-5 space-y-4">
+                <x-field-uang id="diskon-pos" name="diskon" label="Diskon" :value="0" :use-old="$formAktif" placeholder="Masukkan diskon" class="block" />
+                <div data-pos-cash-field>
+                    <x-field-uang id="uang-diterima-pos" name="uang_diterima" label="Uang Diterima" :use-old="$formAktif" placeholder="Masukkan uang diterima" class="block" required />
+                    @error('uang_diterima')
+                        <p class="mt-1 text-sm font-medium text-red-700">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="metode-pembayaran-pos" class="label-admin block">Metode Pembayaran</label>
+                    <select id="metode-pembayaran-pos" name="metode_pembayaran" class="input-admin mt-1" data-pos-payment-method>
+                        <option value="tunai" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'tunai')>Tunai</option>
+                        <option value="qris" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'qris')>QRIS</option>
+                        <option value="debit" @selected(($formAktif ? old('metode_pembayaran') : 'tunai') === 'debit')>Debit</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="catatan-pos" class="label-admin block">Catatan</label>
+                    <textarea id="catatan-pos" name="catatan" placeholder="Tambahkan catatan transaksi" class="input-admin mt-1" rows="3">{{ $formAktif ? old('catatan') : '' }}</textarea>
+                </div>
+            </div>
+
+            <button class="tombol-utama mt-5 w-full py-3" data-pos-submit>
+                <x-lucide-check class="mr-2 h-4 w-4" aria-hidden="true" />
+                <span data-pos-submit-label>Simpan Transaksi</span>
+            </button>
+            <p class="sr-only" data-pos-submit-status role="status" aria-live="polite"></p>
         </section>
     </form>
+
+    @php($menuDipilihJson = collect($menuDipilih)->map(fn ($menu) => ['id' => $menu->id, 'nama' => $menu->nama, 'kategori_menu_id' => $menu->kategori_menu_id, 'kategori' => $menu->kategori?->nama, 'harga_jual' => $menu->harga_jual, 'stok_menu' => $menu->stok_menu, 'gambar_url' => $menu->gambar_url, 'jumlah' => $jumlahDipilih[$menu->id] ?? 0])->values())
+    <script type="application/json" id="pos-selected-state">@json($menuDipilihJson)</script>
+
+    <template id="template-pos-menu-card">
+        <article class="pos-menu-card group min-w-0" data-pos-item>
+            <div class="mb-3 aspect-[4/3] overflow-hidden rounded-lg bg-emerald-50">
+                <img alt="" loading="lazy" class="hidden h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" data-pos-menu-image>
+                <div class="flex h-full flex-col items-center justify-center gap-2 text-emerald-800/60" data-pos-menu-no-image>
+                    <x-lucide-utensils class="h-7 w-7" aria-hidden="true" />
+                    <span class="text-xs font-medium">Foto belum tersedia</span>
+                </div>
+            </div>
+            <div class="flex min-h-24 flex-col justify-between gap-3">
+                <div class="min-w-0">
+                    <h4 class="truncate text-sm font-bold text-zinc-900" data-pos-menu-name></h4>
+                    <p class="mt-1 text-sm font-bold text-emerald-800" data-pos-menu-price></p>
+                    <p class="mt-1 text-xs text-zinc-500" data-pos-menu-stock></p>
+                </div>
+                <div class="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">
+                    <label class="text-xs font-semibold text-zinc-600" data-pos-menu-quantity-label>Jumlah</label>
+                    <input type="number" min="0" placeholder="0" class="input-admin-ringkas w-20 text-right" data-pos-jumlah>
+                </div>
+            </div>
+        </article>
+    </template>
+    <template id="template-pos-cart-empty">
+        <div class="py-3 text-center">
+            <span class="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-700" aria-hidden="true"><x-lucide-shopping-basket class="h-5 w-5" /></span>
+            <p class="mt-2 text-sm font-semibold text-zinc-700">Keranjang masih kosong</p>
+            <p class="mt-1 text-xs text-zinc-500">Pilih menu dan masukkan jumlah untuk mulai.</p>
+        </div>
+    </template>
+    <template id="template-pos-no-menu">
+        <div class="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/50 p-8 text-center">
+            <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-emerald-700 shadow-sm" aria-hidden="true"><x-lucide-utensils class="h-6 w-6" /></span>
+            <p class="mt-3 text-sm font-semibold text-zinc-800">Belum ada menu aktif</p>
+            <p class="mt-1 text-sm text-zinc-500">Menu aktif akan muncul di sini untuk ditambahkan ke pesanan.</p>
+        </div>
+    </template>
 @endsection

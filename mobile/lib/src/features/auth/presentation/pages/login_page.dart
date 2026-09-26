@@ -28,9 +28,8 @@ class _LoginPageState extends State<LoginPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(pesanError(error))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(pesanError(error))));
     } finally {
       if (mounted) setState(() => sedangMasuk = false);
     }
@@ -46,6 +45,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final lebar = MediaQuery.sizeOf(context).width;
+    final authController = context.watch<AuthController>();
     final paddingLuar = lebar < 340 ? 12.0 : 24.0;
     final paddingKartu = lebar < 340 ? 16.0 : 24.0;
 
@@ -137,6 +137,35 @@ class _LoginPageState extends State<LoginPage> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            if (authController.galatSesi != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF7ED),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFFED7AA),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      authController.galatSesi!,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: authController.sedangMemuat
+                                          ? null
+                                          : authController.muatToken,
+                                      icon: const Icon(Icons.refresh, size: 18),
+                                      label: const Text('Coba baca sesi lagi'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             SizedBox(height: lebar < 340 ? 16 : 24),
                             TextField(
                               controller: email,

@@ -29,22 +29,38 @@ class MenuImage extends StatelessWidget {
       return placeholder;
     }
 
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: Image.network(
-        imageUrl,
-        width: size,
-        height: height ?? size,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => placeholder,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) {
-            return child;
-          }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+        final logicalWidth = size ?? constraints.maxWidth;
+        final logicalHeight = height ?? size ?? constraints.maxHeight;
+        final cacheWidth = logicalWidth.isFinite && logicalWidth > 0
+            ? (logicalWidth * devicePixelRatio).round().clamp(1, 1600).toInt()
+            : null;
+        final cacheHeight = logicalHeight.isFinite && logicalHeight > 0
+            ? (logicalHeight * devicePixelRatio).round().clamp(1, 1600).toInt()
+            : null;
 
-          return placeholder;
-        },
-      ),
+        return ClipRRect(
+          borderRadius: borderRadius,
+          child: Image.network(
+            imageUrl,
+            width: size,
+            height: height ?? size,
+            cacheWidth: cacheWidth,
+            cacheHeight: cacheHeight,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => placeholder,
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) {
+                return child;
+              }
+
+              return placeholder;
+            },
+          ),
+        );
+      },
     );
   }
 }

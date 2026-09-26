@@ -6,10 +6,13 @@ import '../../../../core/utils/currency_input.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/kasir_controller.dart';
+import '../controllers/pesanan_online_controller.dart';
 import '../widgets/cart_sheet.dart';
 import '../widgets/menu_tab.dart';
 import '../widgets/payment_dialog.dart';
+import '../widgets/tombol_unduh_struk.dart';
 import '../widgets/transaction_tab.dart';
+import 'pesanan_online_page.dart';
 
 class KasirPage extends StatefulWidget {
   const KasirPage({super.key});
@@ -80,15 +83,55 @@ class _KasirPageState extends State<KasirPage> {
     );
   }
 
+  Future<void> _showOnlineTransactionSuccess(TransaksiKasir transaction) async {
+    if (!mounted) return;
+    await context.read<KasirController>().muatData();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pembayaran selesai'),
+        content: Text(
+          'Transaksi ${transaction.kodeTransaksi} berhasil disimpan. Struk PDF dapat diunduh sekarang atau dari detail transaksi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tutup'),
+          ),
+          TombolUnduhStruk(
+            idTransaksi: transaction.id,
+            kodeTransaksi: transaction.kodeTransaksi,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _refreshCurrent(KasirController controller) async {
+    if (pageIndex == 2) {
+      await context.read<PesananOnlineController>().muatSemua();
+    } else {
+      await controller.muatData();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<KasirController>(
       builder: (context, controller, _) {
         final width = MediaQuery.sizeOf(context).width;
-        final page = pageIndex == 0
-            ? MenuTab(controller: controller)
-            : TransactionTab(controller: controller);
+        final isOnlineOrders = pageIndex == 2;
+        final page = switch (pageIndex) {
+          0 => MenuTab(controller: controller),
+          1 => TransactionTab(controller: controller),
+          _ => PesananOnlinePage(
+            controller: context.read<PesananOnlineController>(),
+            onTransaksiDibayar: _showOnlineTransactionSuccess,
+          ),
+        };
         final initialLoading =
+            !isOnlineOrders &&
             controller.sedangMemuat &&
             controller.daftarMenu.isEmpty &&
             controller.daftarTransaksi.isEmpty;
@@ -98,7 +141,7 @@ class _KasirPageState extends State<KasirPage> {
             title: _KasirAppTitle(compact: width < 340),
             actions: [
               IconButton(
-                onPressed: controller.muatData,
+                onPressed: () => _refreshCurrent(controller),
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Muat ulang',
               ),
@@ -121,11 +164,14 @@ class _KasirPageState extends State<KasirPage> {
                 : Stack(
                     key: ValueKey(pageIndex),
                     children: [
-                      RefreshIndicator(
-                        onRefresh: controller.muatData,
-                        child: page,
-                      ),
-                      if (controller.sedangMemuat)
+                      if (isOnlineOrders)
+                        page
+                      else
+                        RefreshIndicator(
+                          onRefresh: () => _refreshCurrent(controller),
+                          child: page,
+                        ),
+                      if (!isOnlineOrders && controller.sedangMemuat)
                         const Positioned(
                           top: 0,
                           left: 0,
@@ -146,6 +192,10 @@ class _KasirPageState extends State<KasirPage> {
               NavigationDestination(
                 icon: Icon(Icons.receipt_long),
                 label: 'Transaksi',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.shopping_bag_outlined),
+                label: 'Pesanan Online',
               ),
             ],
           ),

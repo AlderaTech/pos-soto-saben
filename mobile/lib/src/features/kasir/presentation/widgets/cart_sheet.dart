@@ -5,6 +5,7 @@ import '../../../../core/utils/currency_input.dart';
 import '../controllers/kasir_controller.dart';
 import 'menu_image.dart';
 import 'quantity_control.dart';
+import 'status_message.dart';
 
 Future<bool> showCartSheet(
   BuildContext context,
@@ -64,59 +65,106 @@ class _CartSheetContent extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (controller.pesanKeranjang != null) ...[
+                    const SizedBox(height: 6),
+                    Material(
+                      color: const Color(0xFFFFF7ED),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: Color(0xFFB45309),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                controller.pesanKeranjang!,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: controller.bersihkanPesanKeranjang,
+                              icon: const Icon(Icons.close, size: 18),
+                              tooltip: 'Tutup pemberitahuan',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: cartMenu.length,
-                      separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final menu = cartMenu[index];
-                        final quantity = controller.keranjang[menu.id] ?? 0;
+                    child: cartMenu.isEmpty
+                        ? const Center(
+                            child: EmptyStateMessage(
+                              icon: Icons.shopping_basket_outlined,
+                              title: 'Keranjang kosong',
+                              detail: 'Pilih menu untuk memulai transaksi.',
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: cartMenu.length,
+                            separatorBuilder: (context, index) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final menu = cartMenu[index];
+                              final quantity =
+                                  controller.keranjang[menu.id] ?? 0;
 
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                            children: [
-                              MenuImage(menu, size: 54),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Row(
                                   children: [
-                                    Text(
-                                      menu.nama,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                    MenuImage(menu, size: 54),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            menu.nama,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${formatRupiah.format(menu.hargaJual)} x $quantity',
+                                            style: const TextStyle(
+                                              color: Colors.black54,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${formatRupiah.format(menu.hargaJual)} x $quantity',
-                                      style: const TextStyle(
-                                        color: Colors.black54,
-                                        fontSize: 12,
+                                    SizedBox(
+                                      width: 112,
+                                      child: QuantityControl(
+                                        controller: controller,
+                                        menu: menu,
+                                        quantity: quantity,
                                       ),
                                     ),
                                   ],
                                 ),
-                              ),
-                              SizedBox(
-                                width: 112,
-                                child: QuantityControl(
-                                  controller: controller,
-                                  menu: menu,
-                                  quantity: quantity,
-                                ),
-                              ),
-                            ],
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
                   ),
                   const SizedBox(height: 12),
                   _CartTotal(controller: controller),

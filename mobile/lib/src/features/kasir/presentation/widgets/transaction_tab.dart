@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -18,20 +20,43 @@ class TransactionTab extends StatefulWidget {
 
 class _TransactionTabState extends State<TransactionTab> {
   final searchController = TextEditingController();
+  Timer? _searchDebounce;
   String status = 'semua';
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     searchController.dispose();
     super.dispose();
+  }
+
+  void _scheduleSearch() {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      widget.controller.aturFilterTransaksi(
+        search: searchController.text,
+        status: status,
+      );
+    });
+    setState(() {});
+  }
+
+  void _chooseStatus(String value) {
+    setState(() => status = value);
+    widget.controller.aturFilterTransaksi(
+      search: searchController.text,
+      status: value,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final compact = MediaQuery.sizeOf(context).width < 340;
 
     if (controller.galatTransaksi != null &&
-        controller.daftarTransaksi.isEmpty) {
+        controller.daftarTransaksi.isEmpty &&
+        !controller.sedangMemuatTransaksi) {
       return StatusMessage(
         title: 'Transaksi gagal dimuat.',
         detail: controller.galatTransaksi!,
@@ -39,50 +64,89 @@ class _TransactionTabState extends State<TransactionTab> {
       );
     }
 
-    if (controller.daftarTransaksi.isEmpty) {
-      return const Center(child: Text('Belum ada transaksi.'));
+    if (controller.daftarTransaksi.isEmpty &&
+        controller.sedangMemuatTransaksi) {
+      return const Center(child: CircularProgressIndicator());
     }
 
-    final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 340;
-    final keyword = searchController.text.trim().toLowerCase();
-    final filtered = controller.daftarTransaksi.where((transaction) {
-      final matchStatus = status == 'semua' || transaction.status == status;
-      final matchKeyword =
-          keyword.isEmpty ||
-          transaction.kodeTransaksi.toLowerCase().contains(keyword) ||
-          transaction.status.toLowerCase().contains(keyword);
+    if (controller.daftarTransaksi.isEmpty &&
+        controller.galatTransaksi == null) {
+      final isFiltered =
+          searchController.text.trim().isNotEmpty || status != 'semua';
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          _TransactionFilter(
+            controller: searchController,
+            status: status,
+            onSearchChanged: _scheduleSearch,
+            onStatusChanged: _chooseStatus,
+          ),
+          EmptyStateMessage(
+            icon: isFiltered ? Icons.search_off_outlined : Icons.receipt_long,
+            title: isFiltered
+                ? 'Transaksi tidak ditemukan'
+                : 'Belum ada transaksi',
+            detail: isFiltered
+                ? 'Coba kata pencarian atau status lain.'
+                : 'Transaksi yang berhasil disimpan akan muncul di sini.',
+            actionLabel: isFiltered ? 'Hapus filter' : null,
+            onAction: isFiltered
+                ? () {
+                    searchController.clear();
+                    _chooseStatus('semua');
+                    _scheduleSearch();
+                  }
+                : null,
+          ),
+        ],
+      );
+    }
 
-      return matchStatus && matchKeyword;
-    }).toList();
-
-    return ListView(
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(compact ? 10 : 16),
-      children: [
-        _TransactionFilter(
-          controller: searchController,
-          status: status,
-          filteredCount: filtered.length,
-          totalCount: controller.daftarTransaksi.length,
-          onChanged: () => setState(() {}),
-          onStatusChanged: (value) => setState(() => status = value),
-        ),
-        SizedBox(height: compact ? 10 : 12),
-        if (filtered.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 80),
-            child: Center(child: Text('Tidak ada transaksi yang cocok.')),
-          )
-        else
-          for (final transaction in filtered) ...[
-            _TransactionCard(
+      itemCount: controller.daftarTransaksi.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            children: [
+              _TransactionFilter(
+                controller: searchController,
+                status: status,
+                onSearchChanged: _scheduleSearch,
+                onStatusChanged: _chooseStatus,
+              ),
+              if (controller.galatTransaksi != null) ...[
+                const SizedBox(height: 10),
+                _RefreshError(
+                  message: controller.galatTransaksi!,
+                  onRetry: controller.muatData,
+                ),
+              ],
+              if (controller.sedangMemuatTransaksi) ...[
+                const SizedBox(height: 10),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+              SizedBox(height: compact ? 10 : 12),
+            ],
+          );
+        }
+
+        final transactionIndex = index - 1;
+        if (transactionIndex < controller.daftarTransaksi.length) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: compact ? 8 : 12),
+            child: _TransactionCard(
               controller: controller,
-              transaction: transaction,
+              transaction: controller.daftarTransaksi[transactionIndex],
               compact: compact,
             ),
-            SizedBox(height: compact ? 8 : 12),
-          ],
-      ],
+          );
+        }
+
+        return _TransactionPagination(controller: controller);
+      },
     );
   }
 }
@@ -91,17 +155,13 @@ class _TransactionFilter extends StatelessWidget {
   const _TransactionFilter({
     required this.controller,
     required this.status,
-    required this.filteredCount,
-    required this.totalCount,
-    required this.onChanged,
+    required this.onSearchChanged,
     required this.onStatusChanged,
   });
 
   final TextEditingController controller;
   final String status;
-  final int filteredCount;
-  final int totalCount;
-  final VoidCallback onChanged;
+  final VoidCallback onSearchChanged;
   final ValueChanged<String> onStatusChanged;
 
   @override
@@ -115,17 +175,17 @@ class _TransactionFilter extends StatelessWidget {
             TextField(
               controller: controller,
               textInputAction: TextInputAction.search,
-              onChanged: (_) => onChanged(),
+              onChanged: (_) => onSearchChanged(),
               decoration: InputDecoration(
                 labelText: 'Cari transaksi',
-                hintText: 'Kode atau status transaksi',
+                hintText: 'Kode transaksi atau catatan',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: controller.text.isEmpty
                     ? null
                     : IconButton(
                         onPressed: () {
                           controller.clear();
-                          onChanged();
+                          onSearchChanged();
                         },
                         icon: const Icon(Icons.close),
                         tooltip: 'Bersihkan pencarian',
@@ -159,7 +219,7 @@ class _TransactionFilter extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              '$filteredCount dari $totalCount transaksi',
+              'Menampilkan transaksi terbaru sesuai filter',
               style: const TextStyle(
                 color: Colors.black54,
                 fontSize: 12,
@@ -192,6 +252,82 @@ class _StatusChip extends StatelessWidget {
       label: Text(label),
       selected: selected == value,
       onSelected: (_) => onSelected(value),
+    );
+  }
+}
+
+class _TransactionPagination extends StatelessWidget {
+  const _TransactionPagination({required this.controller});
+
+  final KasirController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    if (controller.galatTransaksi != null) {
+      return _RefreshError(
+        message: controller.galatTransaksi!,
+        onRetry: controller.muatData,
+      );
+    }
+    if (!controller.transaksiMemilikiLanjutan) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: Text('Semua transaksi untuk filter ini sudah ditampilkan.'),
+        ),
+      );
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: OutlinedButton.icon(
+          onPressed: controller.memuatTransaksiLanjutan
+              ? null
+              : controller.muatTransaksiLanjutan,
+          icon: controller.memuatTransaksiLanjutan
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.expand_more),
+          label: Text(
+            controller.memuatTransaksiLanjutan
+                ? 'Memuat transaksi...'
+                : 'Muat transaksi sebelumnya',
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RefreshError extends StatelessWidget {
+  const _RefreshError({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: const Color(0xFFFFF7ED),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_outlined, color: Color(0xFFB45309)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Pembaruan gagal: $message',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -265,17 +401,18 @@ class _TransactionStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDone = status == 'selesai';
+    final color = isDone ? const Color(0xFF047857) : const Color(0xFFB91C1C);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFFEFF6F1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFD8EBDD)),
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         child: Text(
-          status,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          isDone ? 'Selesai' : 'Dibatalkan',
+          style: TextStyle(color: color, fontWeight: FontWeight.w800),
         ),
       ),
     );

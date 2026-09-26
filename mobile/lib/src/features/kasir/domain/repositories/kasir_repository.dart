@@ -1,6 +1,8 @@
 import '../entities/menu_kasir.dart';
+import '../entities/halaman_data.dart';
 import '../entities/rincian_kirim.dart';
 import '../entities/transaksi_kasir.dart';
+import '../entities/pembayaran_qris_duitku.dart';
 
 abstract class KasirRepository {
   Future<List<MenuKasir>> ambilMenu(String token);
@@ -14,5 +16,39 @@ abstract class KasirRepository {
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+  });
+}
+
+abstract interface class KasirRepositoryBerhalaman implements KasirRepository {
+  Future<HalamanData<MenuKasir>> ambilMenuHalaman(
+    String token, {
+    int page = 1,
+    int perPage = 50,
+    String? search,
+    int? kategoriId,
+  });
+
+  Future<List<MenuKasir>> ambilMenuUntukId(String token, List<int> ids);
+
+  Future<HalamanData<TransaksiKasir>> ambilTransaksiHalaman(
+    String token, {
+    int page = 1,
+    int perPage = 25,
+    String? search,
+    String? status,
+  });
+}
+
+/// Capability interface kept separate so existing repository fakes and
+/// integrations that only support cash/debit remain source-compatible.
+abstract interface class KasirRepositoryDenganQris {
+  Future<PembayaranQrisDuitku> mulaiPembayaranQris({
+    required String token,
+    required List<RincianKirim> rincian,
+  });
+
+  Future<PembayaranQrisDuitku> periksaPembayaranDuitku({
+    required String token,
+    required PembayaranQrisDuitku pembayaran,
   });
 }

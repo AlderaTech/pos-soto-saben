@@ -71,7 +71,7 @@ class MenuGrid extends StatelessWidget {
       itemBuilder: (context, index) {
         final item = menu[index];
 
-        return _MenuCard(
+        return MenuCard(
           controller: controller,
           menu: item,
           quantity: controller.keranjang[item.id] ?? 0,
@@ -81,8 +81,8 @@ class MenuGrid extends StatelessWidget {
   }
 }
 
-class _MenuCard extends StatelessWidget {
-  const _MenuCard({
+class MenuCard extends StatelessWidget {
+  const MenuCard({
     required this.controller,
     required this.menu,
     required this.quantity,

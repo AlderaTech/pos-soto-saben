@@ -5,6 +5,7 @@ class MenuKasir {
     required this.hargaJual,
     required this.stokMenu,
     this.kategori,
+    this.kategoriId,
     this.gambarUrl,
   });
 
@@ -13,5 +14,6 @@ class MenuKasir {
   final int hargaJual;
   final int stokMenu;
   final String? kategori;
+  final int? kategoriId;
   final String? gambarUrl;
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Layanan\LayananAuditAktivitas;
 use App\Layanan\LayananTransaksi;
+use App\Layanan\LayananPembayaranDuitku;
 use App\Layanan\PengelolaGambarMenu;
 use App\Models\AktivitasAdmin;
 use App\Models\Bahan;
@@ -11,28 +12,34 @@ use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\PengaturanToko;
 use App\Models\Pengguna;
+use App\Models\PembayaranDuitku;
 use App\Models\ResepMenu;
+use App\Models\RincianPesananOnline;
 use App\Models\RincianTransaksi;
 use App\Models\Transaksi;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PengendaliAdmin extends Controller
 {
     public function dasbor(): View
     {
-        $hariIni = today();
-        $awalGrafik = today()->subDays(6);
+        $awalGrafik = today()->subDays(6)->startOfDay();
+        $akhirGrafik = today()->addDay()->startOfDay();
         $transaksiMingguan = Transaksi::query()
             ->selectRaw('DATE(tanggal_transaksi) as tanggal, SUM(total_bayar) as total_penjualan, COUNT(*) as jumlah_transaksi')
             ->where('status', 'selesai')
-            ->whereDate('tanggal_transaksi', '>=', $awalGrafik->toDateString())
+            ->where('tanggal_transaksi', '>=', $awalGrafik)
+            ->where('tanggal_transaksi', '<', $akhirGrafik)
             ->groupBy('tanggal')
             ->get()
             ->keyBy('tanggal');
@@ -46,11 +53,13 @@ class PengendaliAdmin extends Controller
                 'jumlah_transaksi' => (int) ($dataTanggal->jumlah_transaksi ?? 0),
             ];
         });
+        $awalBulan = now()->startOfMonth();
+        $awalBulanBerikutnya = $awalBulan->copy()->addMonth();
         $dataMetodePembayaran = Transaksi::query()
             ->selectRaw('metode_pembayaran, COUNT(*) as jumlah_transaksi, SUM(total_bayar) as total_penjualan')
             ->where('status', 'selesai')
-            ->whereYear('tanggal_transaksi', now()->year)
-            ->whereMonth('tanggal_transaksi', now()->month)
+            ->where('tanggal_transaksi', '>=', $awalBulan)
+            ->where('tanggal_transaksi', '<', $awalBulanBerikutnya)
             ->groupBy('metode_pembayaran')
             ->get()
             ->keyBy('metode_pembayaran');
@@ -58,6 +67,7 @@ class PengendaliAdmin extends Controller
             'tunai' => 'Tunai',
             'qris' => 'QRIS',
             'debit' => 'Debit',
+            'duitku' => 'Duitku Online',
         ])->map(function (string $label, string $metode) use ($dataMetodePembayaran): array {
             $dataMetode = $dataMetodePembayaran->get($metode);
 
@@ -69,8 +79,6 @@ class PengendaliAdmin extends Controller
         })->values();
 
         return view('admin.dasbor', [
-            'penjualanHariIni' => Transaksi::query()->where('status', 'selesai')->whereDate('tanggal_transaksi', $hariIni)->sum('total_bayar'),
-            'jumlahTransaksiHariIni' => Transaksi::query()->whereDate('tanggal_transaksi', $hariIni)->count(),
             'menuHabis' => Menu::query()->where('stok_menu', '<=', 0)->orderBy('nama')->limit(5)->get(),
             'bahanAktif' => Bahan::query()->where('status_aktif', true)->orderBy('nama')->limit(5)->get(),
             'transaksiTerbaru' => Transaksi::query()->latest('tanggal_transaksi')->limit(8)->get(),
@@ -161,9 +169,10 @@ class PengendaliAdmin extends Controller
         $queryHitungBahan = clone $queryBahan;
 
         return view('admin.menu', [
-            'daftarMenu' => $queryMenu->paginate(20, ['*'], 'halaman_menu')->withQueryString(),
+            'daftarMenu' => $queryMenu->paginate(9, ['*'], 'halaman_menu')->withQueryString(),
             'daftarBahan' => $queryBahan->paginate(12, ['*'], 'halaman_bahan')->withQueryString(),
-            'daftarBahanAktif' => Bahan::query()->where('status_aktif', true)->orderBy('nama')->get(),
+            'daftarBahanAktif' => collect(),
+            'bahanApiUrl' => route('menu.bahan.opsi'),
             'daftarKategori' => KategoriMenu::query()->orderBy('nama')->get(),
             'jumlahMenuAktif' => $queryHitungMenu->where('status_aktif', true)->count(),
             'jumlahBahanAktif' => $queryHitungBahan->where('status_aktif', true)->count(),
@@ -233,6 +242,17 @@ class PengendaliAdmin extends Controller
 
     public function hapusMenu(Request $request, Menu $menu, PengelolaGambarMenu $pengelolaGambarMenu, LayananAuditAktivitas $audit): RedirectResponse
     {
+        $memilikiReservasi = RincianPesananOnline::query()
+            ->where('menu_id', $menu->id)
+            ->whereHas('pesanan', fn (Builder $pesanan) => $pesanan->where('status', 'diterima'))
+            ->exists();
+
+        if ($memilikiReservasi) {
+            return back()->withErrors([
+                'menu' => 'Menu tidak dapat dihapus selama masih ada pesanan online yang diterima dan belum dibayar.',
+            ]);
+        }
+
         $namaMenu = $menu->nama;
         $audit->catat($request->user(), 'menu.dihapus', "Menghapus menu {$namaMenu}.", $menu);
         $pengelolaGambarMenu->hapus($menu->gambar_menu);
@@ -307,7 +327,7 @@ class PengendaliAdmin extends Controller
     {
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'unique:pengguna,email'],
+            'email' => ['required', 'email', 'max:50', 'unique:pengguna,email'],
             'password' => ['required', 'string', 'min:6'],
             'peran' => ['required', Rule::in(['pemilik', 'admin', 'kasir'])],
             'status_aktif' => ['nullable', 'boolean'],
@@ -331,7 +351,7 @@ class PengendaliAdmin extends Controller
     {
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('pengguna', 'email')->ignore($pengguna->id)],
+            'email' => ['required', 'email', 'max:50', Rule::unique('pengguna', 'email')->ignore($pengguna->id)],
             'password' => ['nullable', 'string', 'min:6'],
             'peran' => ['required', Rule::in(['pemilik', 'admin', 'kasir'])],
             'status_aktif' => ['nullable', 'boolean'],
@@ -358,25 +378,145 @@ class PengendaliAdmin extends Controller
         return back()->with('status', 'Pengguna berhasil diperbarui.');
     }
 
-    public function pos(): View
+    public function pos(Request $request, LayananPembayaranDuitku $layananPembayaranDuitku): View
     {
-        $daftarMenu = Menu::query()
-            ->with('kategori')
-            ->where('menu.status_aktif', true)
-            ->leftJoin('kategori_menu', 'kategori_menu.id', '=', 'menu.kategori_menu_id')
-            ->orderByRaw('kategori_menu.nama IS NULL')
-            ->orderBy('kategori_menu.nama')
-            ->orderBy('menu.nama')
-            ->select('menu.*')
-            ->get();
+        $filter = $request->validate([
+            'cari' => ['nullable', 'string', 'max:120'],
+            'kategori_id' => ['nullable', 'integer', 'exists:kategori_menu,id'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'pembayaran' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $menuFilter = [
+            'cari' => $filter['cari'] ?? old('filter_cari', ''),
+            'kategori_id' => $filter['kategori_id'] ?? old('filter_kategori', ''),
+        ];
+        $perPage = (int) ($filter['per_page'] ?? 24);
+        $page = (int) ($filter['page'] ?? 1);
+        $filterQuery = array_merge($menuFilter, ['per_page' => $perPage, 'page' => $page]);
+        $daftarMenuHalaman = $this->queryMenuPos($filterQuery)
+            ->simplePaginate($perPage, ['*'], 'page', $page);
+        $daftarMenu = collect($daftarMenuHalaman->items());
+        $jumlahDipilih = collect(old('jumlah', []))
+            ->map(fn ($jumlah): int => (int) $jumlah)
+            ->filter(fn (int $jumlah): bool => $jumlah > 0)
+            ->all();
+        $idMenuDipilih = array_map('intval', array_keys($jumlahDipilih));
+        $menuDipilih = $idMenuDipilih === []
+            ? collect()
+            : Menu::query()->with('kategori:id,nama')->whereIn('id', $idMenuDipilih)->get()->keyBy('id');
+        $daftarKategori = KategoriMenu::query()
+            ->where('status_aktif', true)
+            ->whereHas('menu', fn ($menu) => $menu->where('status_aktif', true))
+            ->orderBy('nama')
+            ->get(['id', 'nama']);
+        $pembayaranQris = null;
+        if (! empty($filter['pembayaran'])) {
+            $queryPembayaran = PembayaranDuitku::query()
+                ->with('transaksi.rincian')
+                ->whereKey($filter['pembayaran']);
+            if ($request->user()->adalahKasir()) {
+                $queryPembayaran->whereHas('transaksi', fn (Builder $transaksi) => $transaksi->where('pengguna_id', $request->user()->id));
+            }
+            $recordPembayaran = $layananPembayaranDuitku->status($queryPembayaran->firstOrFail());
+            $pembayaranQris = (object) [
+                'status' => $recordPembayaran->status === 'paid' ? 'success' : $recordPembayaran->status,
+                'status_url' => route('pos.pembayaran.status', ['pembayaran' => $recordPembayaran->id]),
+                'kode_transaksi' => $recordPembayaran->transaksi?->kode_transaksi ?? '—',
+                'total' => (float) $recordPembayaran->amount,
+                'qr_string' => $recordPembayaran->qr_string,
+                'expires_at' => $recordPembayaran->expires_at,
+            ];
+        }
 
         return view('admin.pos', [
             'daftarMenu' => $daftarMenu,
             'menuPerKategori' => $daftarMenu->groupBy(fn (Menu $menu): string => $menu->kategori->nama ?? 'Tanpa Kategori'),
+            'daftarKategori' => $daftarKategori,
+            'menuDipilih' => $menuDipilih,
+            'jumlahDipilih' => $jumlahDipilih,
+            'menuHasMore' => $daftarMenuHalaman->hasMorePages(),
+            'menuApiUrl' => route('pos.menu'),
+            'menuFilter' => $menuFilter,
+            'pembayaran' => $pembayaranQris,
         ]);
     }
 
-    public function simpanTransaksi(Request $request, LayananTransaksi $layananTransaksi): RedirectResponse
+    public function menuPos(Request $request): JsonResponse
+    {
+        $filter = $request->validate([
+            'cari' => ['nullable', 'string', 'max:120'],
+            'kategori_id' => ['nullable', 'integer', 'exists:kategori_menu,id'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:30'],
+        ]);
+        $perPage = (int) ($filter['per_page'] ?? 24);
+        $page = (int) ($filter['page'] ?? 1);
+        $menus = $this->queryMenuPos($filter)
+            ->simplePaginate($perPage, ['*'], 'page', $page);
+
+        return response()->json([
+            'data' => $menus->items(),
+            'meta' => [
+                'current_page' => $menus->currentPage(),
+                'per_page' => $menus->perPage(),
+                'has_more' => $menus->hasMorePages(),
+            ],
+        ]);
+    }
+
+    public function opsiBahan(Request $request): JsonResponse
+    {
+        $filter = $request->validate([
+            'cari' => ['nullable', 'string', 'max:120'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'ids' => ['sometimes', 'array', 'max:50'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+        $query = Bahan::query();
+        $idsTerpilih = $filter['ids'] ?? [];
+
+        $query->where('status_aktif', true);
+        if (($filter['cari'] ?? '') !== '') {
+            $query->where(function (Builder $query) use ($filter): void {
+                $query
+                    ->where('nama', 'like', '%'.$filter['cari'].'%')
+                    ->orWhere('satuan', 'like', '%'.$filter['cari'].'%');
+            });
+        }
+
+        $bahan = $query
+            ->orderBy('nama')
+            ->orderBy('id')
+            ->simplePaginate((int) ($filter['per_page'] ?? 30), ['id', 'nama', 'satuan', 'status_aktif'], 'page', (int) ($filter['page'] ?? 1));
+        $barisBahan = collect($bahan->items());
+        if ($idsTerpilih !== []) {
+            $idSudahAda = $barisBahan->pluck('id')->map(fn ($id): int => (int) $id)->all();
+            $barisTambahan = Bahan::query()
+                ->whereIn('id', $idsTerpilih)
+                ->whereNotIn('id', $idSudahAda)
+                ->orderBy('nama')
+                ->orderBy('id')
+                ->get(['id', 'nama', 'satuan', 'status_aktif']);
+            $barisBahan = $barisBahan->concat($barisTambahan)->values();
+        }
+
+        return response()->json([
+            'data' => $barisBahan,
+            'meta' => [
+                'current_page' => $bahan->currentPage(),
+                'per_page' => $bahan->perPage(),
+                'has_more' => $bahan->hasMorePages(),
+            ],
+        ]);
+    }
+
+    public function simpanTransaksi(
+        Request $request,
+        LayananTransaksi $layananTransaksi,
+        LayananPembayaranDuitku $layananPembayaranDuitku,
+    ): RedirectResponse
     {
         $data = $request->validate([
             'jumlah' => ['required', 'array'],
@@ -390,6 +530,23 @@ class PengendaliAdmin extends Controller
             ->map(fn ($jumlah, $menuId) => ['menu_id' => (int) $menuId, 'jumlah' => (int) $jumlah])
             ->values()
             ->all();
+
+        if ($data['metode_pembayaran'] === 'qris') {
+            if ((float) $data['uang_diterima'] !== 0.0) {
+                return back()->withErrors(['uang_diterima' => 'Untuk QRIS, nominal diterima harus nol; nilai transaksi dihitung dari keranjang.'])->withInput();
+            }
+
+            $pembayaran = $layananPembayaranDuitku->buatQrisKasir(
+                $rincian,
+                (float) ($data['diskon'] ?? 0),
+                $request->user(),
+                $data['catatan'] ?? null,
+            );
+
+            return redirect()
+                ->route('pos', ['pembayaran' => $pembayaran->id])
+                ->with('status', 'Transaksi menunggu pembayaran QRIS Duitku.');
+        }
 
         $transaksi = $layananTransaksi->buat(
             $rincian,
@@ -408,8 +565,8 @@ class PengendaliAdmin extends Controller
         $query = $this->queryTransaksiTersaring($request)->with('pengguna');
 
         return view('admin.transaksi', [
-            'daftarTransaksi' => $query->latest('tanggal_transaksi')->paginate(25)->withQueryString(),
-            'daftarKasir' => Pengguna::query()->whereIn('peran', ['pemilik', 'admin', 'kasir'])->orderBy('nama')->get(),
+            'daftarTransaksi' => $query->latest('tanggal_transaksi')->orderByDesc('id')->paginate(25)->withQueryString(),
+            'daftarKasir' => $this->daftarKasirTransaksi(),
             'filter' => $this->filterTransaksi($request),
         ]);
     }
@@ -437,83 +594,138 @@ class PengendaliAdmin extends Controller
 
     public function laporanHarian(Request $request): View
     {
+        $request->validate([
+            'tanggal' => ['nullable', 'date_format:Y-m-d'],
+        ]);
         $tanggal = $request->date('tanggal')?->toDateString() ?? today()->toDateString();
+        $mulai = CarbonImmutable::createFromFormat('!Y-m-d', $tanggal);
+        $selesai = $mulai->addDay();
+        $queryTransaksi = $this->queryTransaksiTersaring($request)
+            ->where('tanggal_transaksi', '>=', $mulai)
+            ->where('tanggal_transaksi', '<', $selesai);
 
-        $daftarTransaksi = $this->queryTransaksiTersaring($request)
-            ->whereDate('tanggal_transaksi', $tanggal)
+        $daftarTransaksi = (clone $queryTransaksi)
             ->latest('tanggal_transaksi')
-            ->get();
+            ->orderByDesc('id')
+            ->simplePaginate(25)
+            ->withQueryString();
 
         return view('admin.laporan', [
             'judul' => 'Laporan Harian',
             'mode' => 'harian',
             'tanggal' => $tanggal,
             'daftarTransaksi' => $daftarTransaksi,
-            'daftarKasir' => Pengguna::query()->whereIn('peran', ['pemilik', 'admin', 'kasir'])->orderBy('nama')->get(),
+            'daftarKasir' => $this->daftarKasirTransaksi(),
             'filter' => $this->filterTransaksi($request),
-            'ringkasan' => $this->ringkasanTransaksi($daftarTransaksi),
-            'penjualanPerMenu' => $this->penjualanPerMenu($daftarTransaksi),
+            'ringkasan' => $this->ringkasanTransaksi($queryTransaksi),
+            'penjualanPerMenu' => $this->penjualanPerMenu($queryTransaksi),
         ]);
     }
 
     public function laporanBulanan(Request $request): View
     {
-        $bulan = $request->input('bulan', now()->format('Y-m'));
-        [$tahun, $nomorBulan] = explode('-', $bulan);
+        $request->validate([
+            'bulan' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+        ]);
+        $bulan = $request->filled('bulan') ? $request->input('bulan') : now()->format('Y-m');
+        $mulai = CarbonImmutable::createFromFormat('!Y-m-d', $bulan.'-01');
+        $selesai = $mulai->addMonth();
+        $queryTransaksi = $this->queryTransaksiTersaring($request)
+            ->where('tanggal_transaksi', '>=', $mulai)
+            ->where('tanggal_transaksi', '<', $selesai);
 
-        $daftarTransaksi = $this->queryTransaksiTersaring($request)
-            ->whereYear('tanggal_transaksi', (int) $tahun)
-            ->whereMonth('tanggal_transaksi', (int) $nomorBulan)
+        $daftarTransaksi = (clone $queryTransaksi)
             ->latest('tanggal_transaksi')
-            ->get();
+            ->orderByDesc('id')
+            ->simplePaginate(25)
+            ->withQueryString();
 
         return view('admin.laporan', [
             'judul' => 'Laporan Bulanan',
             'mode' => 'bulanan',
             'bulan' => $bulan,
             'daftarTransaksi' => $daftarTransaksi,
-            'daftarKasir' => Pengguna::query()->whereIn('peran', ['pemilik', 'admin', 'kasir'])->orderBy('nama')->get(),
+            'daftarKasir' => $this->daftarKasirTransaksi(),
             'filter' => $this->filterTransaksi($request),
-            'ringkasan' => $this->ringkasanTransaksi($daftarTransaksi),
-            'penjualanPerMenu' => $this->penjualanPerMenu($daftarTransaksi),
+            'ringkasan' => $this->ringkasanTransaksi($queryTransaksi),
+            'penjualanPerMenu' => $this->penjualanPerMenu($queryTransaksi),
         ]);
     }
 
-    public function exportLaporan(Request $request): Response
+    public function exportLaporan(Request $request): StreamedResponse
     {
-        $query = $this->queryTransaksiTersaring($request)->latest('tanggal_transaksi');
+        $request->validate([
+            'tanggal' => ['nullable', 'date_format:Y-m-d'],
+            'bulan' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+        ]);
+        $query = $this->queryTransaksiTersaring($request);
         $namaFile = 'laporan-transaksi.csv';
 
         if ($request->filled('tanggal')) {
-            $query->whereDate('tanggal_transaksi', $request->input('tanggal'));
+            $mulai = CarbonImmutable::createFromFormat('!Y-m-d', $request->input('tanggal'));
+            $query->where('tanggal_transaksi', '>=', $mulai)->where('tanggal_transaksi', '<', $mulai->addDay());
             $namaFile = 'laporan-harian-'.$request->input('tanggal').'.csv';
         }
 
         if ($request->filled('bulan')) {
-            [$tahun, $bulan] = explode('-', $request->input('bulan'));
-            $query->whereYear('tanggal_transaksi', (int) $tahun)->whereMonth('tanggal_transaksi', (int) $bulan);
+            $mulai = CarbonImmutable::createFromFormat('!Y-m-d', $request->input('bulan').'-01');
+            $query->where('tanggal_transaksi', '>=', $mulai)->where('tanggal_transaksi', '<', $mulai->addMonth());
             $namaFile = 'laporan-bulanan-'.$request->input('bulan').'.csv';
         }
 
-        $isi = "Kode,Tanggal,Kasir,Metode,Subtotal,Diskon,Total,Status,Alasan Pembatalan\n";
-        foreach ($query->get() as $transaksi) {
-            $isi .= implode(',', [
-                $transaksi->kode_transaksi,
-                $transaksi->tanggal_transaksi->format('Y-m-d H:i:s'),
-                '"'.str_replace('"', '""', $transaksi->nama_kasir).'"',
-                $transaksi->metode_pembayaran,
-                $transaksi->subtotal,
-                $transaksi->diskon,
-                $transaksi->total_bayar,
-                $transaksi->status,
-                '"'.str_replace('"', '""', (string) $transaksi->alasan_pembatalan).'"',
-            ])."\n";
-        }
+        return response()->streamDownload(function () use ($query): void {
+            $stream = fopen('php://output', 'w');
+            fputcsv($stream, ['Kode', 'Tanggal', 'Kasir', 'Metode', 'Subtotal', 'Diskon', 'Total', 'Status', 'Alasan Pembatalan'], ',', '"', '', "\n");
+            $tanggalTerakhir = null;
+            $idTerakhir = null;
 
-        return response($isi, 200, [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => "attachment; filename=\"{$namaFile}\"",
-        ]);
+            do {
+                $batchQuery = (clone $query)
+                    ->select(['id', 'kode_transaksi', 'tanggal_transaksi', 'nama_kasir', 'metode_pembayaran', 'subtotal', 'diskon', 'total_bayar', 'status', 'alasan_pembatalan']);
+
+                if ($tanggalTerakhir !== null && $idTerakhir !== null) {
+                    $batchQuery->where(function (Builder $query) use ($tanggalTerakhir, $idTerakhir): void {
+                        $query
+                            ->where('tanggal_transaksi', '<', $tanggalTerakhir)
+                            ->orWhere(function (Builder $query) use ($tanggalTerakhir, $idTerakhir): void {
+                                $query
+                                    ->where('tanggal_transaksi', '=', $tanggalTerakhir)
+                                    ->where('id', '<', $idTerakhir);
+                            });
+                    });
+                }
+
+                $barisTransaksi = $batchQuery
+                    ->orderByDesc('tanggal_transaksi')
+                    ->orderByDesc('id')
+                    ->limit(500)
+                    ->get();
+
+                foreach ($barisTransaksi as $transaksi) {
+                    fputcsv($stream, [
+                        $transaksi->kode_transaksi,
+                        $transaksi->tanggal_transaksi->format('Y-m-d H:i:s'),
+                        $transaksi->nama_kasir,
+                        $transaksi->metode_pembayaran,
+                        $transaksi->subtotal,
+                        $transaksi->diskon,
+                        $transaksi->total_bayar,
+                        $transaksi->status,
+                        $transaksi->alasan_pembatalan,
+                    ], ',', '"', '', "\n");
+                }
+
+                if ($barisTransaksi->count() < 500) {
+                    break;
+                }
+
+                $terakhir = $barisTransaksi->last();
+                $tanggalTerakhir = $terakhir->tanggal_transaksi;
+                $idTerakhir = $terakhir->id;
+            } while (true);
+
+            fclose($stream);
+        }, $namaFile, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function pengaturan(): View
@@ -521,6 +733,13 @@ class PengendaliAdmin extends Controller
         return view('admin.pengaturan', [
             'pengaturanToko' => PengaturanToko::query()->firstOrCreate(['nama_toko' => 'Soto Saben']),
         ]);
+    }
+
+    public function qrMenu(): View
+    {
+        $urlPesan = rtrim((string) config('app.url'), '/').route('pesan', [], false);
+
+        return view('admin.qr-menu', ['urlPesan' => $urlPesan]);
     }
 
     public function simpanPengaturan(Request $request, LayananAuditAktivitas $audit): RedirectResponse
@@ -550,7 +769,7 @@ class PengendaliAdmin extends Controller
         ]);
     }
 
-    private function queryTransaksiTersaring(Request $request)
+    private function queryTransaksiTersaring(Request $request): Builder
     {
         $query = Transaksi::query();
         $filter = $this->filterTransaksi($request);
@@ -564,11 +783,11 @@ class PengendaliAdmin extends Controller
             });
         }
 
-        if (in_array($filter['status'], ['selesai', 'dibatalkan'], true)) {
+        if (in_array($filter['status'], ['selesai', 'dibatalkan', 'menunggu_pembayaran'], true)) {
             $query->where('status', $filter['status']);
         }
 
-        if (in_array($filter['metode_pembayaran'], ['tunai', 'qris', 'debit'], true)) {
+        if (in_array($filter['metode_pembayaran'], ['tunai', 'qris', 'debit', 'duitku'], true)) {
             $query->where('metode_pembayaran', $filter['metode_pembayaran']);
         }
 
@@ -577,14 +796,51 @@ class PengendaliAdmin extends Controller
         }
 
         if ($filter['tanggal_dari'] !== '') {
-            $query->whereDate('tanggal_transaksi', '>=', $filter['tanggal_dari']);
+            $query->where('tanggal_transaksi', '>=', CarbonImmutable::createFromFormat('!Y-m-d', $filter['tanggal_dari']));
         }
 
         if ($filter['tanggal_sampai'] !== '') {
-            $query->whereDate('tanggal_transaksi', '<=', $filter['tanggal_sampai']);
+            $batasEksklusif = CarbonImmutable::createFromFormat('!Y-m-d', $filter['tanggal_sampai'])->addDay();
+            $query->where('tanggal_transaksi', '<', $batasEksklusif);
         }
 
         return $query;
+    }
+
+    /** @param array{cari?:string,kategori_id?:int|string} $filter */
+    private function queryMenuPos(array $filter): Builder
+    {
+        $query = Menu::query()
+            ->with('kategori:id,nama')
+            ->where('status_aktif', true);
+
+        if (($filter['cari'] ?? '') !== '') {
+            $query->where('nama', 'like', '%'.$filter['cari'].'%');
+        }
+
+        if (! empty($filter['kategori_id'])) {
+            $query->where('kategori_menu_id', $filter['kategori_id']);
+        }
+
+        return $query
+            ->orderBy('kategori_menu_id')
+            ->orderBy('nama')
+            ->orderBy('id');
+    }
+
+    /** @return Collection<int, Pengguna> */
+    private function daftarKasirTransaksi(): Collection
+    {
+        $penggunaDenganTransaksi = Transaksi::query()
+            ->select('pengguna_id')
+            ->whereNotNull('pengguna_id')
+            ->distinct();
+
+        return Pengguna::query()
+            ->whereIn('peran', ['pemilik', 'admin', 'kasir'])
+            ->whereIn('id', $penggunaDenganTransaksi)
+            ->orderBy('nama')
+            ->get();
     }
 
     /**
@@ -592,6 +848,15 @@ class PengendaliAdmin extends Controller
      */
     private function filterTransaksi(Request $request): array
     {
+        $request->validate([
+            'cari' => ['nullable', 'string', 'max:120'],
+            'status' => ['nullable', Rule::in(['semua', 'selesai', 'dibatalkan', 'menunggu_pembayaran'])],
+            'metode_pembayaran' => ['nullable', Rule::in(['semua', 'tunai', 'qris', 'debit', 'duitku'])],
+            'kasir' => ['nullable', 'integer', 'exists:pengguna,id'],
+            'tanggal_dari' => ['nullable', 'date_format:Y-m-d'],
+            'tanggal_sampai' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:tanggal_dari'],
+        ]);
+
         return [
             'cari' => $request->input('cari', ''),
             'status' => $request->input('status', 'semua'),
@@ -606,34 +871,34 @@ class PengendaliAdmin extends Controller
      * @param  Collection<int, Transaksi>  $daftarTransaksi
      * @return array{jumlah_transaksi:int,jumlah_selesai:int,jumlah_dibatalkan:int,total_bruto:float,total_diskon:float,total_bersih:float}
      */
-    private function ringkasanTransaksi(Collection $daftarTransaksi): array
+    private function ringkasanTransaksi(Builder $queryTransaksi): array
     {
-        $transaksiSelesai = $daftarTransaksi->where('status', 'selesai');
+        $ringkasan = (clone $queryTransaksi)
+            ->selectRaw("SUM(CASE WHEN status != 'menunggu_pembayaran' THEN 1 ELSE 0 END) as jumlah_transaksi, SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) as jumlah_selesai, SUM(CASE WHEN status = 'dibatalkan' THEN 1 ELSE 0 END) as jumlah_dibatalkan, COALESCE(SUM(CASE WHEN status = 'selesai' THEN subtotal ELSE 0 END), 0) as total_bruto, COALESCE(SUM(CASE WHEN status = 'selesai' THEN diskon ELSE 0 END), 0) as total_diskon, COALESCE(SUM(CASE WHEN status = 'selesai' THEN total_bayar ELSE 0 END), 0) as total_bersih")
+            ->first();
 
         return [
-            'jumlah_transaksi' => $daftarTransaksi->count(),
-            'jumlah_selesai' => $transaksiSelesai->count(),
-            'jumlah_dibatalkan' => $daftarTransaksi->where('status', 'dibatalkan')->count(),
-            'total_bruto' => (float) $transaksiSelesai->sum('subtotal'),
-            'total_diskon' => (float) $transaksiSelesai->sum('diskon'),
-            'total_bersih' => (float) $transaksiSelesai->sum('total_bayar'),
+            'jumlah_transaksi' => (int) $ringkasan->jumlah_transaksi,
+            'jumlah_selesai' => (int) $ringkasan->jumlah_selesai,
+            'jumlah_dibatalkan' => (int) $ringkasan->jumlah_dibatalkan,
+            'total_bruto' => (float) $ringkasan->total_bruto,
+            'total_diskon' => (float) $ringkasan->total_diskon,
+            'total_bersih' => (float) $ringkasan->total_bersih,
         ];
     }
 
     /**
-     * @param  Collection<int, Transaksi>  $daftarTransaksi
+     * @param  Builder<Transaksi>  $queryTransaksi
      */
-    private function penjualanPerMenu(Collection $daftarTransaksi): Collection
+    private function penjualanPerMenu(Builder $queryTransaksi): Collection
     {
-        $ids = $daftarTransaksi->where('status', 'selesai')->pluck('id');
-
-        if ($ids->isEmpty()) {
-            return collect();
-        }
+        $idsSelesai = (clone $queryTransaksi)
+            ->where('status', 'selesai')
+            ->select('transaksi.id');
 
         return RincianTransaksi::query()
             ->selectRaw('nama_menu, SUM(jumlah) as jumlah_terjual, SUM(subtotal) as total_penjualan')
-            ->whereIn('transaksi_id', $ids)
+            ->whereIn('transaksi_id', $idsSelesai)
             ->groupBy('nama_menu')
             ->orderByDesc('jumlah_terjual')
             ->limit(10)

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable(['kode_transaksi', 'pengguna_id', 'nama_kasir', 'tanggal_transaksi', 'subtotal', 'diskon', 'total_bayar', 'uang_diterima', 'uang_kembali', 'metode_pembayaran', 'status', 'dibatalkan_oleh', 'dibatalkan_pada', 'alasan_pembatalan', 'catatan'])]
 class Transaksi extends Model
@@ -47,5 +48,15 @@ class Transaksi extends Model
     public function pemakaianBahan(): HasMany
     {
         return $this->hasMany(PemakaianBahan::class, 'transaksi_id');
+    }
+
+    public function pesananOnline(): HasOne
+    {
+        return $this->hasOne(PesananOnline::class, 'transaksi_id');
+    }
+
+    public function pembayaranDuitku(): HasOne
+    {
+        return $this->hasOne(PembayaranDuitku::class, 'transaksi_id');
     }
 }

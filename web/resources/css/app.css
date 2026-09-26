@@ -18,11 +18,36 @@
     body {
         @apply antialiased;
         min-width: 0;
+        background-color: #e9f0e8;
         font-feature-settings:
             'cv02',
             'cv03',
             'cv04',
             'cv11';
+    }
+
+    .admin-body {
+        position: relative;
+        background-image:
+            radial-gradient(ellipse 11px 34px at 7% 14%, transparent 46%, rgba(62, 112, 78, 0.13) 48%, transparent 52%),
+            radial-gradient(ellipse 11px 34px at 9% 20%, transparent 46%, rgba(62, 112, 78, 0.11) 48%, transparent 52%),
+            radial-gradient(ellipse 9px 28px at 92% 74%, transparent 46%, rgba(62, 112, 78, 0.10) 48%, transparent 52%),
+            radial-gradient(ellipse 9px 28px at 94% 79%, transparent 46%, rgba(62, 112, 78, 0.09) 48%, transparent 52%),
+            linear-gradient(125deg, transparent 48.8%, rgba(62, 112, 78, 0.07) 49.2%, transparent 49.7%);
+        background-attachment: fixed;
+    }
+
+    .admin-body::before {
+        position: fixed;
+        z-index: 0;
+        inset: 0;
+        background-image:
+            radial-gradient(ellipse 24px 8px at 8% 17%, rgba(255, 255, 255, 0.34), transparent 72%),
+            radial-gradient(ellipse 24px 8px at 10% 22%, rgba(255, 255, 255, 0.26), transparent 72%),
+            radial-gradient(ellipse 20px 7px at 93% 76%, rgba(255, 255, 255, 0.30), transparent 72%),
+            radial-gradient(ellipse 20px 7px at 95% 81%, rgba(255, 255, 255, 0.23), transparent 72%);
+        content: '';
+        pointer-events: none;
     }
 
     ::selection {
@@ -47,6 +72,11 @@
         @apply transition duration-200 ease-out;
     }
 
+    :focus-visible {
+        outline: 3px solid #168153;
+        outline-offset: 2px;
+    }
+
     button:not(:disabled):active,
     a:active {
         transform: translateY(1px);
@@ -59,14 +89,75 @@
         @apply cursor-not-allowed opacity-60;
     }
 
+    button[data-processing='true'] {
+        cursor: progress;
+    }
+
+    button[data-processing='true']::before {
+        display: inline-block;
+        width: 0.9rem;
+        height: 0.9rem;
+        margin-right: 0.5rem;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 9999px;
+        animation: admin-spin 0.8s linear infinite;
+        content: '';
+        vertical-align: -0.1rem;
+    }
+
+    @keyframes admin-spin {
+        to { transform: rotate(360deg); }
+    }
+
     th {
         @apply font-semibold;
     }
 }
 
 @layer components {
+    .admin-shell {
+        position: relative;
+        z-index: 1;
+        isolation: isolate;
+    }
+
+    .admin-sidebar {
+        border-color: rgba(220, 231, 221, 0.9);
+        background-color: rgba(255, 255, 255, 0.96);
+        box-shadow: 8px 0 30px rgba(32, 64, 43, 0.045);
+    }
+
+    .admin-main {
+        min-height: 100vh;
+        padding-top: clamp(1rem, 2.5vw, 2rem);
+        padding-bottom: 2rem;
+    }
+
+    .admin-page-header {
+        border-color: rgba(131, 160, 137, 0.28);
+        padding-bottom: 1.1rem;
+    }
+
+    .admin-flash {
+        box-shadow: 0 8px 24px rgba(35, 65, 43, 0.05);
+    }
+
+    .skip-link {
+        position: fixed;
+        z-index: 50;
+        top: 0.75rem;
+        left: 0.75rem;
+        transform: translateY(-160%);
+        @apply rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white shadow-lg;
+    }
+
+    .skip-link:focus {
+        transform: translateY(0);
+    }
+
     .permukaan {
-        @apply rounded-lg border border-zinc-200/80 bg-white shadow-sm shadow-zinc-950/5 transition duration-200 ease-out;
+        @apply rounded-2xl border border-zinc-200/80 bg-white shadow-sm shadow-zinc-950/5 transition duration-200 ease-out;
     }
 
     .permukaan:hover {
@@ -74,7 +165,7 @@
     }
 
     .panel-admin {
-        @apply rounded-lg border border-zinc-200/80 bg-white p-5 shadow-sm shadow-zinc-950/5;
+        @apply rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-sm shadow-zinc-950/5;
     }
 
     .judul-panel {
@@ -86,23 +177,23 @@
     }
 
     .tombol-utama {
-        @apply inline-flex min-w-0 items-center justify-center rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-950/20 hover:-translate-y-0.5 hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200;
+        @apply inline-flex min-w-0 items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-950/20 hover:-translate-y-0.5 hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200;
     }
 
     .tombol-sekunder {
-        @apply inline-flex min-w-0 items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus:outline-none focus:ring-4 focus:ring-zinc-200;
+        @apply inline-flex min-w-0 items-center justify-center rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:-translate-y-0.5 hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus:outline-none focus:ring-4 focus:ring-zinc-200;
     }
 
     .tombol-bahaya {
-        @apply inline-flex min-w-0 items-center justify-center rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-red-950/20 hover:-translate-y-0.5 hover:bg-red-800 focus:outline-none focus:ring-4 focus:ring-red-200;
+        @apply inline-flex min-w-0 items-center justify-center rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-red-950/20 hover:-translate-y-0.5 hover:bg-red-800 focus:outline-none focus:ring-4 focus:ring-red-200;
     }
 
     .input-admin {
-        @apply w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
+        @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
     }
 
     .input-admin-ringkas {
-        @apply w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
+        @apply w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 shadow-sm shadow-zinc-950/5;
     }
 
     .label-admin {
@@ -131,7 +222,7 @@
         margin: auto;
         width: min(720px, calc(100vw - 2rem));
         max-height: calc(100vh - 2rem);
-        @apply overflow-y-auto rounded-xl border border-zinc-200 bg-white p-0 text-left shadow-2xl shadow-zinc-950/20;
+        @apply overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-0 text-left shadow-2xl shadow-zinc-950/20;
     }
 
     .dialog-admin::backdrop {
@@ -159,13 +250,19 @@
         @apply border-emerald-300 bg-emerald-50/50 ring-2 ring-emerald-100;
     }
 
+    @media (max-width: 380px) {
+        .pos-menu-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
     .tabel-bungkus {
         @apply overflow-x-auto rounded-lg border border-zinc-200 bg-white;
         -webkit-overflow-scrolling: touch;
     }
 
     .tabel-admin {
-        @apply min-w-full border-separate border-spacing-0 text-left text-sm;
+        @apply w-full min-w-full border-separate border-spacing-0 text-left text-sm;
     }
 
     .grafik-dashboard canvas {
@@ -213,7 +310,7 @@
     }
 
     .nav-admin {
-        @apply flex w-max items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 lg:w-full;
+        @apply flex w-max items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-zinc-600 hover:bg-emerald-50 hover:text-emerald-950 lg:w-full;
     }
 
     .nav-admin-ikon {
@@ -221,7 +318,35 @@
     }
 
     .nav-admin-aktif {
-        @apply bg-emerald-700 text-white shadow-sm shadow-emerald-950/20 hover:bg-emerald-700 hover:text-white;
+        @apply bg-emerald-700 text-white shadow-md shadow-emerald-950/15 hover:bg-emerald-800 hover:text-white;
+    }
+
+    .pos-category-chip-aktif {
+        @apply border-emerald-300 bg-emerald-50 text-emerald-900 shadow-sm;
+    }
+
+    .pos-category-chip:not(.pos-category-chip-aktif) {
+        @apply border-emerald-100 bg-white text-zinc-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900;
+    }
+}
+
+@media (max-width: 1023px) {
+    .admin-body {
+        background-attachment: scroll;
+    }
+
+    .admin-sidebar {
+        border-radius: 0 0 1.25rem 1.25rem;
+        box-shadow: 0 10px 30px rgba(32, 64, 43, 0.06);
+    }
+
+    .admin-nav {
+        scrollbar-width: thin;
+        scrollbar-color: #bbd8c4 transparent;
+    }
+
+    .admin-sidebar-footer {
+        border-color: rgba(220, 231, 221, 0.8);
     }
 }
 
@@ -231,7 +356,7 @@
     }
 
     .permukaan {
-        @apply rounded-md;
+        @apply rounded-xl;
     }
 
     .judul-panel {
@@ -297,6 +422,56 @@
     }
 }
 
+@media print {
+    .halaman-struk {
+        background: #fff !important;
+    }
+
+    .halaman-struk::before,
+    .halaman-struk .admin-sidebar,
+    .halaman-struk .admin-page-header,
+    .halaman-struk .admin-flash {
+        display: none !important;
+    }
+
+    .halaman-struk .admin-shell,
+    .halaman-struk .admin-main {
+        display: block !important;
+        width: 100% !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+        box-shadow: none !important;
+    }
+
+    .halaman-struk .panel-admin {
+        border: 0 !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .halaman-struk .tabel-bungkus {
+        overflow: visible !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
 @media (max-width: 340px) {
     .panel-admin {
         @apply p-2.5;
@@ -332,5 +507,73 @@
 
     .badge-status {
         @apply text-[9px];
+    }
+}
+
+@layer components {
+    .public-menu-body {
+        background:
+            radial-gradient(ellipse at 4% 0%, rgba(195, 229, 208, 0.52), transparent 32rem),
+            radial-gradient(ellipse at 95% 45%, rgba(219, 235, 221, 0.6), transparent 30rem),
+            #f4f7f1;
+    }
+
+    .public-menu-header {
+        position: relative;
+        z-index: 2;
+        border-bottom: 1px solid rgba(133, 164, 138, 0.22);
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 4px 18px rgba(30, 64, 39, 0.035);
+        backdrop-filter: blur(12px);
+    }
+
+    .public-menu-hero {
+        background:
+            radial-gradient(ellipse at 88% 8%, rgba(79, 154, 108, 0.36), transparent 18rem),
+            linear-gradient(123deg, #0d3928 0%, #08784e 56%, #12694d 100%);
+    }
+
+    .public-qty-button {
+        display: inline-flex;
+        min-height: 2rem;
+        min-width: 2rem;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.625rem;
+        color: #08784e;
+    }
+
+    .public-qty-button:hover:not(:disabled) {
+        background: #dcfce7;
+    }
+
+    .public-qty-input {
+        width: 3rem;
+        border: 0;
+        background: transparent;
+        padding: 0.3rem 0.1rem;
+        text-align: center;
+        font-size: 0.875rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: #18181b;
+    }
+
+    .public-qty-input:focus {
+        border: 0 !important;
+        outline: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .public-qty-input::-webkit-inner-spin-button,
+    .public-qty-input::-webkit-outer-spin-button {
+        margin: 0;
+        appearance: none;
+    }
+}
+
+@media (max-width: 420px) {
+    .public-menu-card {
+        border-radius: 0.9rem;
     }
 }

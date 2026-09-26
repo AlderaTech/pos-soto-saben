@@ -4,21 +4,21 @@ class MenuFilter extends StatelessWidget {
   const MenuFilter({
     required this.controller,
     required this.categories,
-    required this.selectedCategory,
-    required this.filteredCount,
-    required this.totalCount,
+    required this.selectedCategoryId,
+    required this.loadedCount,
+    required this.hasMore,
     required this.onChanged,
     required this.onCategoryChanged,
     super.key,
   });
 
   final TextEditingController controller;
-  final List<String> categories;
-  final String selectedCategory;
-  final int filteredCount;
-  final int totalCount;
+  final List<MapEntry<int, String>> categories;
+  final int? selectedCategoryId;
+  final int loadedCount;
+  final bool hasMore;
   final VoidCallback onChanged;
-  final ValueChanged<String> onCategoryChanged;
+  final ValueChanged<int?> onCategoryChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -55,15 +55,15 @@ class MenuFilter extends StatelessWidget {
                 children: [
                   _CategoryChip(
                     label: 'Semua',
-                    value: 'semua',
-                    selectedCategory: selectedCategory,
+                    value: null,
+                    selectedCategoryId: selectedCategoryId,
                     onSelected: onCategoryChanged,
                   ),
                   for (final category in categories)
                     _CategoryChip(
-                      label: category,
-                      value: category,
-                      selectedCategory: selectedCategory,
+                      label: category.value,
+                      value: category.key,
+                      selectedCategoryId: selectedCategoryId,
                       onSelected: onCategoryChanged,
                     ),
                 ],
@@ -71,7 +71,9 @@ class MenuFilter extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              '$filteredCount dari $totalCount menu',
+              hasMore
+                  ? '$loadedCount menu dimuat · masih ada menu lainnya'
+                  : '$loadedCount menu ditampilkan',
               style: const TextStyle(
                 color: Colors.black54,
                 fontSize: 12,
@@ -89,14 +91,14 @@ class _CategoryChip extends StatelessWidget {
   const _CategoryChip({
     required this.label,
     required this.value,
-    required this.selectedCategory,
+    required this.selectedCategoryId,
     required this.onSelected,
   });
 
   final String label;
-  final String value;
-  final String selectedCategory;
-  final ValueChanged<String> onSelected;
+  final int? value;
+  final int? selectedCategoryId;
+  final ValueChanged<int?> onSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +106,7 @@ class _CategoryChip extends StatelessWidget {
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
         label: Text(label),
-        selected: selectedCategory == value,
+        selected: selectedCategoryId == value,
         onSelected: (_) => onSelected(value),
       ),
     );

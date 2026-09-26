@@ -10,7 +10,9 @@ import 'features/auth/domain/repositories/auth_repository.dart';
 import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'features/kasir/data/datasources/kasir_remote_data_source.dart';
 import 'features/kasir/data/repositories/kasir_repository_impl.dart';
+import 'features/kasir/data/repositories/pesanan_online_repository_impl.dart';
 import 'features/kasir/domain/repositories/kasir_repository.dart';
+import 'features/kasir/domain/repositories/pesanan_online_repository.dart';
 import 'router/app_router.dart';
 
 class AplikasiPos extends StatefulWidget {
@@ -30,6 +32,8 @@ class _AplikasiPosState extends State<AplikasiPos> {
   late final KasirRepository kasirRepository = KasirRepositoryImpl(
     KasirRemoteDataSource(apiClient),
   );
+  late final PesananOnlineRepository pesananOnlineRepository =
+      PesananOnlineRepositoryImpl(apiClient);
   late final authController = AuthController(authRepository)..muatToken();
   late final router = buatRouter(authController);
 
@@ -47,6 +51,7 @@ class _AplikasiPosState extends State<AplikasiPos> {
         Provider<SessionStorage>.value(value: sessionStorage),
         Provider<AuthRepository>.value(value: authRepository),
         Provider<KasirRepository>.value(value: kasirRepository),
+        Provider<PesananOnlineRepository>.value(value: pesananOnlineRepository),
         ChangeNotifierProvider<AuthController>.value(value: authController),
       ],
       child: MaterialApp.router(

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../config/app_config.dart';
@@ -10,6 +13,9 @@ class ApiClient {
           Dio(
             BaseOptions(
               baseUrl: alamatApi,
+              connectTimeout: const Duration(seconds: 15),
+              receiveTimeout: const Duration(seconds: 30),
+              sendTimeout: const Duration(seconds: 30),
               headers: const {
                 'Accept': 'application/json',
                 'Content-Type': 'application/json',
@@ -20,16 +26,46 @@ class ApiClient {
 
   final Dio _dio;
 
-  Future<Map<String, dynamic>> getJson(String path, {String? token}) async {
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    String? token,
+    Map<String, dynamic>? queryParameters,
+  }) async {
     try {
       final response = await _dio.get<dynamic>(
         path,
+        queryParameters: queryParameters,
         options: Options(headers: _headers(token)),
       );
 
       return _bacaRespons(response, 'Gagal memuat data.');
     } on DioException catch (error) {
       throw ApiException(_pesanDariDio(error, 'Gagal memuat data.'));
+    }
+  }
+
+  Future<Uint8List> getBytes(
+    String path, {
+    String? token,
+    String pesanFallback = 'Gagal mengunduh berkas.',
+  }) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        path,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {..._headers(token), 'Accept': 'application/pdf'},
+        ),
+      );
+      final data = response.data;
+
+      if (data == null || data.isEmpty) {
+        throw ApiException('Server mengirim berkas kosong.');
+      }
+
+      return Uint8List.fromList(data);
+    } on DioException catch (error) {
+      throw ApiException(_pesanDariBerkas(error, pesanFallback));
     }
   }
 
@@ -88,7 +124,33 @@ class ApiClient {
       return 'Tidak dapat terhubung ke server.';
     }
 
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.receiveTimeout) {
+      return 'Permintaan memerlukan waktu terlalu lama. Coba lagi.';
+    }
+
     return pesanFallback;
+  }
+
+  String _pesanDariBerkas(DioException error, String pesanFallback) {
+    final data = error.response?.data;
+
+    if (data is List<int>) {
+      try {
+        final json = jsonDecode(utf8.decode(data));
+        if (json is Map) {
+          return _pesanDariRespons(
+            Map<String, dynamic>.from(json),
+            pesanFallback,
+          );
+        }
+      } on FormatException {
+        // Binary error bodies do not contain an API message.
+      }
+    }
+
+    return _pesanDariDio(error, pesanFallback);
   }
 
   String _pesanDariRespons(Map<String, dynamic> data, String pesanFallback) {

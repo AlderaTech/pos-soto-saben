@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Layanan\LayananTransaksi;
+use App\Layanan\LayananPembayaranDuitku;
+use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\Pengguna;
 use App\Models\Transaksi;
@@ -49,26 +51,127 @@ class PengendaliApi extends Controller
         return response()->json(['data' => $request->user()]);
     }
 
-    public function menu(): JsonResponse
+    public function menu(Request $request): JsonResponse
     {
-        return response()->json([
-            'data' => Menu::query()
-                ->with('kategori')
-                ->where('status_aktif', true)
+        $filter = $request->validate([
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'search' => ['nullable', 'string', 'max:120'],
+            'kategori_id' => ['nullable', 'integer', 'exists:kategori_menu,id'],
+            'ids' => ['sometimes', 'array', 'max:50'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+        $perPage = (int) ($filter['per_page'] ?? 50);
+        $page = (int) ($filter['page'] ?? 1);
+        $query = Menu::query()
+            ->with('kategori:id,nama')
+            ->where('status_aktif', true);
+
+        $categories = KategoriMenu::query()
+            ->where('status_aktif', true)
+            ->whereHas('menu', fn ($menu) => $menu->where('status_aktif', true))
+            ->orderBy('nama')
+            ->get(['id', 'nama']);
+
+        if (array_key_exists('ids', $filter)) {
+            $menus = $query
+                ->whereIn('id', $filter['ids'])
                 ->orderBy('nama')
-                ->get(),
+                ->orderBy('id')
+                ->get();
+
+            return response()->json([
+                'data' => $menus,
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => max(1, $menus->count()),
+                    'has_more' => false,
+                ],
+                'categories' => $categories,
+            ]);
+        }
+
+        if (($filter['search'] ?? '') !== '') {
+            $query->where(function ($query) use ($filter): void {
+                $query
+                    ->where('nama', 'like', '%'.$filter['search'].'%')
+                    ->orWhereHas('kategori', fn ($kategori) => $kategori->where('nama', 'like', '%'.$filter['search'].'%'));
+            });
+        }
+
+        if (! empty($filter['kategori_id'])) {
+            $query->where('kategori_menu_id', $filter['kategori_id']);
+        }
+
+        $menus = $query
+            ->orderBy('nama')
+            ->orderBy('id')
+            ->simplePaginate($perPage, ['*'], 'page', $page);
+
+        return response()->json([
+            'data' => $menus->items(),
+            'meta' => [
+                'current_page' => $menus->currentPage(),
+                'per_page' => $menus->perPage(),
+                'has_more' => $menus->hasMorePages(),
+            ],
+            'categories' => $categories,
         ]);
     }
 
     public function transaksi(Request $request): JsonResponse
     {
+        $filter = $request->validate([
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'cari' => ['nullable', 'string', 'max:120'],
+            'status' => ['nullable', Rule::in(['semua', 'selesai', 'dibatalkan', 'menunggu_pembayaran'])],
+        ]);
+        $perPage = (int) ($filter['per_page'] ?? 25);
+        $page = (int) ($filter['page'] ?? 1);
+        $query = Transaksi::query()
+            ->select([
+                'id',
+                'kode_transaksi',
+                'pengguna_id',
+                'nama_kasir',
+                'tanggal_transaksi',
+                'subtotal',
+                'diskon',
+                'total_bayar',
+                'uang_diterima',
+                'uang_kembali',
+                'metode_pembayaran',
+                'status',
+                'alasan_pembatalan',
+                'catatan',
+            ])
+            ->where('pengguna_id', $request->user()->id);
+
+        if (($filter['cari'] ?? '') !== '') {
+            $query->where(function ($query) use ($filter): void {
+                $query
+                    ->where('kode_transaksi', 'like', '%'.$filter['cari'].'%')
+                    ->orWhere('catatan', 'like', '%'.$filter['cari'].'%');
+            });
+        }
+
+        if (in_array($filter['status'] ?? 'semua', ['selesai', 'dibatalkan', 'menunggu_pembayaran'], true)) {
+            $query->where('status', $filter['status']);
+        }
+
+        $transaksi = $query
+            ->orderByDesc('tanggal_transaksi')
+            ->orderByDesc('id')
+            ->simplePaginate($perPage, ['*'], 'page', $page);
+
         return response()->json([
-            'data' => Transaksi::query()
-                ->with('rincian')
-                ->where('pengguna_id', $request->user()->id)
-                ->latest('tanggal_transaksi')
-                ->limit(50)
-                ->get(),
+            'data' => $transaksi->items(),
+            'meta' => [
+                'current_page' => $transaksi->currentPage(),
+                'per_page' => $transaksi->perPage(),
+                'has_more' => $transaksi->hasMorePages(),
+            ],
         ]);
     }
 
@@ -80,7 +183,7 @@ class PengendaliApi extends Controller
             'rincian.*.jumlah' => ['required', 'integer', 'min:1'],
             'uang_diterima' => ['required', 'numeric', 'min:0'],
             'diskon' => ['nullable', 'numeric', 'min:0'],
-            'metode_pembayaran' => ['required', Rule::in(['tunai', 'qris', 'debit'])],
+            'metode_pembayaran' => ['required', Rule::in(['tunai', 'debit'])],
             'catatan' => ['nullable', 'string'],
         ]);
 
@@ -96,6 +199,46 @@ class PengendaliApi extends Controller
         return response()->json([
             'message' => 'Transaksi berhasil disimpan.',
             'data' => $transaksi,
+        ], 201);
+    }
+
+    public function simpanTransaksiQris(Request $request, LayananPembayaranDuitku $layanan): JsonResponse
+    {
+        $data = $request->validate([
+            'rincian' => ['required', 'array', 'min:1'],
+            'rincian.*.menu_id' => ['required', 'integer', 'exists:menu,id'],
+            'rincian.*.jumlah' => ['required', 'integer', 'min:1'],
+            'uang_diterima' => ['required', 'numeric', 'in:0'],
+            'diskon' => ['nullable', 'numeric', 'min:0'],
+            'catatan' => ['nullable', 'string'],
+        ]);
+
+        $pembayaran = $layanan->buatQrisKasir(
+            $data['rincian'],
+            (float) ($data['diskon'] ?? 0),
+            $request->user(),
+            $data['catatan'] ?? null,
+        );
+        $transaksi = $pembayaran->transaksi;
+
+        return response()->json([
+            'message' => 'QRIS Duitku dibuat. Transaksi akan selesai setelah pembayaran terkonfirmasi.',
+            'data' => [
+                'id' => $pembayaran->id,
+                'status' => $pembayaran->status === 'paid' ? 'success' : $pembayaran->status,
+                'merchant_order_id' => $pembayaran->merchant_order_id,
+                'reference' => $pembayaran->reference,
+                'qr_string' => $pembayaran->qr_string,
+                'payment_url' => $pembayaran->payment_url,
+                'amount' => (float) $pembayaran->amount,
+                'expires_at' => $pembayaran->expires_at?->toIso8601String(),
+                'transaksi' => $transaksi ? [
+                    'id' => $transaksi->id,
+                    'kode_transaksi' => $transaksi->kode_transaksi,
+                    'total_bayar' => (float) $transaksi->total_bayar,
+                    'status' => $transaksi->status,
+                ] : null,
+            ],
         ], 201);
     }
 

@@ -5,6 +5,7 @@ import '../../../../core/utils/currency_input.dart';
 import '../../../../core/widgets/field_uang.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/kasir_controller.dart';
+import 'dialog_pembayaran_qris.dart';
 
 Future<TransaksiKasir?> showPaymentDialog(
   BuildContext context,
@@ -63,9 +64,10 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
     final padding = widget.compact ? 16.0 : 20.0;
 
     return AlertDialog(
+      constraints: const BoxConstraints(maxWidth: 460),
       insetPadding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 10 : 20,
-        vertical: 16,
+        horizontal: widget.compact ? 12 : 20,
+        vertical: 12,
       ),
       titlePadding: EdgeInsets.fromLTRB(padding, padding, padding, 0),
       contentPadding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
@@ -96,11 +98,12 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
               _PaymentError(message: paymentMessage!),
             ],
             const SizedBox(height: 14),
-            FieldUang(
-              controller: widget.receivedMoney,
-              labelText: 'Uang Diterima',
-              enabled: !isSaving,
-            ),
+            if (paymentMethod != 'qris')
+              FieldUang(
+                controller: widget.receivedMoney,
+                labelText: 'Uang Diterima',
+                enabled: !isSaving,
+              ),
             const SizedBox(height: 12),
             Text(
               'Metode Pembayaran',
@@ -109,56 +112,78 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
               ).textTheme.labelLarge?.copyWith(color: const Color(0xFF52525B)),
             ),
             const SizedBox(height: 8),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'tunai',
-                  label: Text('Tunai'),
-                  icon: Icon(Icons.payments_outlined),
-                ),
-                ButtonSegment(
-                  value: 'qris',
-                  label: Text('QRIS'),
-                  icon: Icon(Icons.qr_code_2),
-                ),
-                ButtonSegment(
-                  value: 'debit',
-                  label: Text('Debit'),
-                  icon: Icon(Icons.credit_card),
-                ),
-              ],
-              selected: {paymentMethod},
-              showSelectedIcon: false,
-              onSelectionChanged: isSaving
-                  ? null
-                  : (value) => setState(() => paymentMethod = value.first),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final scaledText = MediaQuery.textScalerOf(context).scale(16);
+                if (constraints.maxWidth < 340 || scaledText > 20) {
+                  return DropdownButtonFormField<String>(
+                    initialValue: paymentMethod,
+                    decoration: const InputDecoration(
+                      labelText: 'Pilih metode pembayaran',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
+                      DropdownMenuItem(value: 'qris', child: Text('QRIS')),
+                      DropdownMenuItem(value: 'debit', child: Text('Debit')),
+                    ],
+                    onChanged: isSaving
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => paymentMethod = value);
+                            }
+                          },
+                  );
+                }
+
+                return SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'tunai',
+                      label: Text('Tunai'),
+                      icon: Icon(Icons.payments_outlined),
+                    ),
+                    ButtonSegment(
+                      value: 'qris',
+                      label: Text('QRIS'),
+                      icon: Icon(Icons.qr_code_2),
+                    ),
+                    ButtonSegment(
+                      value: 'debit',
+                      label: Text('Debit'),
+                      icon: Icon(Icons.credit_card),
+                    ),
+                  ],
+                  selected: {paymentMethod},
+                  showSelectedIcon: false,
+                  onSelectionChanged: isSaving
+                      ? null
+                      : (value) => setState(() => paymentMethod = value.first),
+                );
+              },
             ),
           ],
         ),
       ),
       actions: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 10,
+          runSpacing: 8,
           children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: isSaving
-                    ? null
-                    : () => Navigator.pop(context, false),
-                child: const Text('Batal'),
-              ),
+            OutlinedButton(
+              onPressed: isSaving ? null : () => Navigator.pop(context, false),
+              child: const Text('Batal'),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton(
-                onPressed: isSaving ? null : _save,
-                child: isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Simpan'),
-              ),
+            FilledButton(
+              onPressed: isSaving ? null : _save,
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(paymentMethod == 'qris' ? 'Buat QRIS' : 'Simpan'),
             ),
           ],
         ),
@@ -167,8 +192,15 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
   }
 
   Future<void> _save() async {
+    if (widget.controller.keranjang.isEmpty) {
+      setState(() {
+        paymentMessage = 'Keranjang kosong. Tambahkan menu sebelum membayar.';
+      });
+      return;
+    }
     final received = nilaiInputUang(widget.receivedMoney.text);
-    if (received < widget.controller.totalKeranjang) {
+    if (paymentMethod != 'qris' &&
+        received < widget.controller.totalKeranjang) {
       setState(() {
         paymentMessage = 'Uang diterima kurang dari total bayar.';
       });
@@ -181,6 +213,31 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
     });
 
     try {
+      if (paymentMethod == 'qris') {
+        final payment = await widget.controller.mulaiPembayaranQris();
+        if (!mounted) return;
+        final completed = await tampilkanDialogPembayaranQris(
+          context,
+          pembayaran: payment,
+          periksaStatus: widget.controller.periksaPembayaranDuitku,
+        );
+        if (!mounted) return;
+        if (completed == null) {
+          setState(() {
+            paymentMessage =
+                'Dialog QRIS ditutup. Jika pembayaran masih menunggu, keranjang tetap dikunci sampai statusnya terkonfirmasi atau kedaluwarsa.';
+            isSaving = false;
+          });
+          return;
+        }
+        final transaction = await widget.controller.selesaikanPembayaranQris(
+          completed,
+        );
+        widget.onSaved(transaction);
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
+
       final transaction = await widget.controller.simpanTransaksi(
         uangDiterima: received,
         metodePembayaran: paymentMethod,

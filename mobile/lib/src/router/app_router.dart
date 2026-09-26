@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../features/auth/presentation/controllers/auth_controller.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/kasir/domain/repositories/kasir_repository.dart';
+import '../features/kasir/domain/repositories/pesanan_online_repository.dart';
 import '../features/kasir/presentation/controllers/kasir_controller.dart';
+import '../features/kasir/presentation/controllers/pesanan_online_controller.dart';
 import '../features/kasir/presentation/pages/kasir_page.dart';
 
 GoRouter buatRouter(AuthController authController) {
@@ -47,11 +49,21 @@ GoRouter buatRouter(AuthController authController) {
             );
           }
 
-          return ChangeNotifierProvider(
-            create: (context) => KasirController(
-              repository: context.read<KasirRepository>(),
-              token: token,
-            )..muatData(),
+          return MultiProvider(
+            providers: [
+              ChangeNotifierProvider<KasirController>(
+                create: (context) => KasirController(
+                  repository: context.read<KasirRepository>(),
+                  token: token,
+                )..muatData(),
+              ),
+              ChangeNotifierProvider<PesananOnlineController>(
+                create: (context) => PesananOnlineController(
+                  repository: context.read<PesananOnlineRepository>(),
+                  token: token,
+                ),
+              ),
+            ],
             child: const KasirPage(),
           );
         },

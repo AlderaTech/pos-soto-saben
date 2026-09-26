@@ -35,4 +35,14 @@ return [
         ],
     ],
 
+    'duitku' => [
+        'merchant_code' => env('DUITKU_MERCHANT_CODE'),
+        'api_key' => env('DUITKU_API_KEY'),
+        'sandbox' => env('DUITKU_SANDBOX', true),
+        'qris_payment_method' => env('DUITKU_QRIS_PAYMENT_METHOD', 'SP'),
+        'qris_expiry_minutes' => (int) env('DUITKU_QRIS_EXPIRY_MINUTES', 10),
+        'pop_expiry_minutes' => (int) env('DUITKU_POP_EXPIRY_MINUTES', 30),
+        'status_check_cooldown_seconds' => (int) env('DUITKU_STATUS_CHECK_COOLDOWN_SECONDS', 30),
+    ],
+
 ];

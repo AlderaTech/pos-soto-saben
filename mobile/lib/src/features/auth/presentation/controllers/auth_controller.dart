@@ -8,9 +8,12 @@ class AuthController extends ChangeNotifier {
   final AuthRepository _repository;
 
   String? _token;
+  String? _galatSesi;
   bool _sedangMemuat = true;
 
   String? get token => _token;
+
+  String? get galatSesi => _galatSesi;
 
   bool get sedangMemuat => _sedangMemuat;
 
@@ -20,15 +23,23 @@ class AuthController extends ChangeNotifier {
     _sedangMemuat = true;
     notifyListeners();
 
-    _token = await _repository.ambilToken();
-    _sedangMemuat = false;
-    notifyListeners();
+    try {
+      _token = await _repository.ambilToken();
+      _galatSesi = null;
+    } catch (_) {
+      _token = null;
+      _galatSesi = 'Sesi tidak dapat dibaca dari penyimpanan perangkat. Coba muat ulang atau masuk kembali.';
+    } finally {
+      _sedangMemuat = false;
+      notifyListeners();
+    }
   }
 
   Future<void> masuk(String email, String password) async {
     final tokenBaru = await _repository.masuk(email, password);
     await _repository.simpanToken(tokenBaru);
     _token = tokenBaru;
+    _galatSesi = null;
     notifyListeners();
   }
 
@@ -36,6 +47,13 @@ class AuthController extends ChangeNotifier {
     final tokenAktif = _token;
     _token = null;
     notifyListeners();
-    await _repository.keluar(tokenAktif);
+    try {
+      await _repository.keluar(tokenAktif);
+      _galatSesi = null;
+    } catch (_) {
+      _galatSesi =
+          'Sesi aplikasi ditutup, tetapi penyimpanan lokal gagal diperbarui.';
+    }
+    notifyListeners();
   }
 }
