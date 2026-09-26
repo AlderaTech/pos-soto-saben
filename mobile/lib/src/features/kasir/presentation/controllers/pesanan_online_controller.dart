@@ -225,7 +225,7 @@ class PesananOnlineController extends ChangeNotifier {
         final checkedPayment = terbaru;
         if (checkedPayment?.berhasil == true) return checkedPayment!;
         if (checkedPayment?.menunggu == true) {
-          return checkedPayment;
+          return checkedPayment!;
         }
       }
       final payment = await duitkuRepository.mulaiPembayaranDigitalPesanan(
