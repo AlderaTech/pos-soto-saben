@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../core/error/api_exception.dart';
 import '../../../../core/utils/currency_input.dart';
 import '../../../../core/widgets/field_uang.dart';
+import '../../../../core/widgets/responsive_alert_dialog.dart';
+import '../../domain/entities/pembayaran_duitku.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/kasir_controller.dart';
 import 'dialog_pembayaran_duitku.dart';
@@ -69,22 +71,27 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
 
   @override
   Widget build(BuildContext context) {
+    final checkoutPayment = _checkoutPayment;
+    if (checkoutPayment != null) {
+      return DialogPembayaranDuitku(
+        key: const ValueKey('checkout-duitku'),
+        pembayaran: checkoutPayment,
+        periksaStatus: widget.controller.periksaPembayaranDuitku,
+        onClose: _kembaliKeFormPembayaran,
+        onComplete: _selesaikanCheckout,
+        sedangMenyelesaikan: isSaving,
+      );
+    }
+
     final padding = widget.compact ? 16.0 : 20.0;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final dialogInsets = widget.compact ? 24.0 : 40.0;
-    final contentWidth = (screenWidth - dialogInsets - padding * 2).clamp(
+    final contentWidth = (lebarDialogResponsif(context) - padding * 2).clamp(
       0.0,
-      420.0,
+      520.0,
     );
     final scaledText = MediaQuery.textScalerOf(context).scale(16);
     final attemptPending = widget.controller.transaksiPosMenungguRekonsiliasi;
 
-    return AlertDialog(
-      constraints: const BoxConstraints(maxWidth: 460),
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 12 : 20,
-        vertical: 12,
-      ),
+    return ResponsiveAlertDialog(
       titlePadding: EdgeInsets.fromLTRB(padding, padding, padding, 0),
       contentPadding: EdgeInsets.fromLTRB(padding, 12, padding, 0),
       actionsPadding: EdgeInsets.fromLTRB(padding, 12, padding, padding),
@@ -138,6 +145,7 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
             if (contentWidth < 340 || scaledText > 20)
               DropdownButtonFormField<String>(
                 initialValue: paymentMethod,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Pilih metode pembayaran',
                 ),
@@ -180,30 +188,35 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
         ),
       ),
       actions: [
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 10,
-          runSpacing: 8,
+        Row(
           children: [
-            OutlinedButton(
-              onPressed: isSaving ? null : () => Navigator.pop(context, false),
-              child: const Text('Batal'),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
             ),
-            FilledButton(
-              onPressed: isSaving ? null : _save,
-              child: isSaving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(
-                      attemptPending
-                          ? 'Coba lagi dengan metode ini'
-                          : paymentMethod == 'duitku'
-                          ? 'Lanjut ke Duitku'
-                          : 'Simpan',
-                    ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: isSaving ? null : _save,
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        attemptPending
+                            ? 'Coba lagi dengan metode ini'
+                            : paymentMethod == 'duitku'
+                            ? 'Lanjut ke Duitku'
+                            : 'Simpan',
+                      ),
+              ),
             ),
           ],
         ),
@@ -250,35 +263,9 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
           });
           return;
         }
-        final completed = await tampilkanDialogPembayaranDuitku(
-          context,
-          pembayaran: payment,
-          periksaStatus: widget.controller.periksaPembayaranDuitku,
-        );
-        if (!mounted) return;
-        if (completed == null) {
-          final conflictStillActive =
-              widget.controller.pembayaranDigitalKonflikTunaiDapatDilanjutkan;
-          setState(() {
-            if (!conflictStillActive) {
-              paymentMethod =
-                  widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
-            }
-            paymentMessage = conflictStillActive
-                ? 'Checkout Duitku tetap aktif. Keranjang dan pembayaran kasir tersimpan; buka kembali untuk melanjutkan pembayaran.'
-                : 'Pembayaran Duitku sudah tidak aktif. Keranjang dan percobaan kasir tetap tersimpan.';
-            isSaving = false;
-          });
-          return;
-        }
-        await widget.controller.tandaiPembayaranDigitalKonflikTunaiSelesai(
-          completed,
-        );
         setState(() {
-          paymentMethod =
-              widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
-          paymentMessage =
-              'Status Duitku telah diverifikasi. Keranjang dan pembayaran kasir tetap tersimpan; periksa transaksi sebelum melanjutkan.';
+          _checkoutPayment = payment;
+          paymentMessage = null;
           isSaving = false;
         });
         return;
@@ -287,25 +274,11 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
       if (paymentMethod == 'duitku') {
         final payment = await widget.controller.mulaiPembayaranDigital();
         if (!mounted) return;
-        final completed = await tampilkanDialogPembayaranDuitku(
-          context,
-          pembayaran: payment,
-          periksaStatus: widget.controller.periksaPembayaranDuitku,
-        );
-        if (!mounted) return;
-        if (completed == null) {
-          setState(() {
-            paymentMessage =
-                'Checkout ditutup. Jika pembayaran masih menunggu, keranjang tetap terkunci sampai statusnya terkonfirmasi atau kedaluwarsa.';
-            isSaving = false;
-          });
-          return;
-        }
-        final transaction = await widget.controller.selesaikanPembayaranDuitku(
-          completed,
-        );
-        widget.onSaved(transaction);
-        if (mounted) Navigator.pop(context, true);
+        setState(() {
+          _checkoutPayment = payment;
+          paymentMessage = null;
+          isSaving = false;
+        });
         return;
       }
 
@@ -332,6 +305,60 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                     error.code == 'pending_qris_payment')
             ? 'Ada checkout Duitku yang masih aktif di sesi kasir ini. Buka pembayaran digital untuk memeriksa atau melanjutkannya; keranjang tetap tersimpan.'
             : pesanError(error);
+        isSaving = false;
+      });
+    }
+  }
+
+  PembayaranDuitku? _checkoutPayment;
+
+  void _kembaliKeFormPembayaran(PembayaranDuitku payment) {
+    if (!mounted) return;
+    setState(() {
+      _checkoutPayment = null;
+      isSaving = false;
+      paymentMessage = payment.menunggu
+          ? 'Checkout Duitku tetap aktif. Keranjang dan pembayaran kasir tersimpan; buka kembali untuk melanjutkan pembayaran.'
+          : payment.berhasil
+          ? 'Status Duitku telah diverifikasi. Periksa transaksi sebelum melanjutkan.'
+          : 'Pembayaran Duitku sudah tidak aktif. Periksa status sebelum mencoba kembali.';
+      if (!payment.menunggu &&
+          widget.controller.pembayaranDigitalKonflikTunaiDapatDilanjutkan) {
+        paymentMethod = widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+      }
+    });
+  }
+
+  Future<void> _selesaikanCheckout(PembayaranDuitku payment) async {
+    setState(() => isSaving = true);
+    try {
+      if (widget.controller.pembayaranDigitalKonflikTunaiDapatDilanjutkan) {
+        await widget.controller.tandaiPembayaranDigitalKonflikTunaiSelesai(
+          payment,
+        );
+        if (!mounted) return;
+        setState(() {
+          _checkoutPayment = null;
+          paymentMethod =
+              widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+          paymentMessage =
+              'Status Duitku telah diverifikasi. Keranjang dan pembayaran kasir tetap tersimpan; periksa transaksi sebelum melanjutkan.';
+          isSaving = false;
+        });
+        return;
+      }
+
+      final transaction = await widget.controller.selesaikanPembayaranDuitku(
+        payment,
+      );
+      if (!mounted) return;
+      widget.onSaved(transaction);
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _checkoutPayment = null;
+        paymentMessage = pesanError(error);
         isSaving = false;
       });
     }

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/error/api_exception.dart';
 import '../../../../core/utils/currency_input.dart';
 import '../../../../core/widgets/field_uang.dart';
+import '../../../../core/widgets/responsive_alert_dialog.dart';
 import '../../domain/entities/pesanan_online.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/pesanan_online_controller.dart';
@@ -308,26 +309,28 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
     final reasonController = TextEditingController();
     final result = await showDialog<_KeputusanPesanan>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => ResponsiveAlertDialog(
         title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(description),
-            const SizedBox(height: 14),
-            TextField(
-              controller: reasonController,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 250,
-              decoration: const InputDecoration(
-                labelText: 'Alasan (opsional)',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(description),
+              const SizedBox(height: 14),
+              TextField(
+                controller: reasonController,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 250,
+                decoration: const InputDecoration(
+                  labelText: 'Alasan (opsional)',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -701,26 +704,28 @@ class _VerificationDialogState extends State<_VerificationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return ResponsiveAlertDialog(
       title: const Text('Verifikasi customer'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Hubungi customer melalui nomor yang tercantum. Pastikan identitas, menu, dan jadwal pengambilan sebelum menerima pesanan.',
-          ),
-          const SizedBox(height: 8),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: verified,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text(
-              'Saya sudah menghubungi dan memverifikasi customer.',
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Hubungi customer melalui nomor yang tercantum. Pastikan identitas, menu, dan jadwal pengambilan sebelum menerima pesanan.',
             ),
-            onChanged: (value) => setState(() => verified = value == true),
-          ),
-        ],
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: verified,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                'Saya sudah menghubungi dan memverifikasi customer.',
+              ),
+              onChanged: (value) => setState(() => verified = value == true),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -761,7 +766,7 @@ class _PembayaranPesananDialogState extends State<_PembayaranPesananDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return ResponsiveAlertDialog(
       title: const Text('Selesaikan pembayaran'),
       content: SingleChildScrollView(
         child: Column(

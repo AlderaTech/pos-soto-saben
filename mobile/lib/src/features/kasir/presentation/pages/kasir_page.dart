@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/config/app_config.dart';
 import '../../../../core/utils/currency_input.dart';
+import '../../../../core/widgets/responsive_alert_dialog.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/transaksi_kasir.dart';
 import '../controllers/kasir_controller.dart';
@@ -67,7 +68,7 @@ class _KasirPageState extends State<KasirPage> {
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => ResponsiveAlertDialog(
         title: const Text('Keluar dari aplikasi?'),
         content: const Text(
           'Sesi kasir akan diakhiri dan Anda perlu masuk kembali untuk menggunakan aplikasi.',
@@ -108,7 +109,7 @@ class _KasirPageState extends State<KasirPage> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => ResponsiveAlertDialog(
         title: const Text('Pembayaran selesai'),
         content: Text(
           'Transaksi ${transaction.kodeTransaksi} berhasil disimpan. Struk PDF dapat diunduh sekarang atau dari detail transaksi.',

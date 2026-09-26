@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/utils/currency_input.dart';
+import '../../../../core/widgets/responsive_alert_dialog.dart';
 import '../../domain/entities/pembayaran_duitku.dart';
 
 Future<PembayaranDuitku?> tampilkanDialogPembayaranDuitku(
@@ -17,29 +18,35 @@ Future<PembayaranDuitku?> tampilkanDialogPembayaranDuitku(
   return showDialog<PembayaranDuitku>(
     context: context,
     barrierDismissible: true,
-    builder: (context) => _DialogPembayaranDuitku(
+    builder: (context) => DialogPembayaranDuitku(
       pembayaran: pembayaran,
       periksaStatus: periksaStatus,
     ),
   );
 }
 
-class _DialogPembayaranDuitku extends StatefulWidget {
-  const _DialogPembayaranDuitku({
+class DialogPembayaranDuitku extends StatefulWidget {
+  const DialogPembayaranDuitku({
     required this.pembayaran,
     required this.periksaStatus,
+    this.onClose,
+    this.onComplete,
+    this.sedangMenyelesaikan = false,
+    super.key,
   });
 
   final PembayaranDuitku pembayaran;
   final Future<PembayaranDuitku> Function(PembayaranDuitku pembayaran)
   periksaStatus;
+  final ValueChanged<PembayaranDuitku>? onClose;
+  final Future<void> Function(PembayaranDuitku pembayaran)? onComplete;
+  final bool sedangMenyelesaikan;
 
   @override
-  State<_DialogPembayaranDuitku> createState() =>
-      _DialogPembayaranDuitkuState();
+  State<DialogPembayaranDuitku> createState() => _DialogPembayaranDuitkuState();
 }
 
-class _DialogPembayaranDuitkuState extends State<_DialogPembayaranDuitku> {
+class _DialogPembayaranDuitkuState extends State<DialogPembayaranDuitku> {
   late PembayaranDuitku pembayaran = widget.pembayaran;
   Timer? _timer;
   var _ticks = 0;
@@ -85,7 +92,7 @@ class _DialogPembayaranDuitkuState extends State<_DialogPembayaranDuitku> {
         ? const Color(0xFFB45309)
         : Theme.of(context).colorScheme.error;
 
-    return AlertDialog(
+    return ResponsiveAlertDialog(
       title: Row(
         children: [
           Icon(
@@ -239,27 +246,53 @@ class _DialogPembayaranDuitkuState extends State<_DialogPembayaranDuitku> {
       actions: [
         if (isPending)
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: widget.sedangMenyelesaikan ? null : _tutup,
             child: const Text('Tutup, pembayaran tetap aktif'),
           ),
         if (isSuccess)
           FilledButton(
-            onPressed: pembayaran.transaksi == null
+            onPressed: widget.sedangMenyelesaikan
+                ? null
+                : pembayaran.transaksi == null
                 ? (_sedangMemeriksa ? null : _periksa)
-                : () => Navigator.pop(context, pembayaran),
-            child: Text(
-              pembayaran.transaksi == null
-                  ? 'Memeriksa transaksi'
-                  : 'Selesaikan pembayaran',
-            ),
+                : _selesaikan,
+            child: widget.sedangMenyelesaikan
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(
+                    pembayaran.transaksi == null
+                        ? 'Memeriksa transaksi'
+                        : 'Selesaikan pembayaran',
+                  ),
           ),
         if (!isPending && !isSuccess)
           FilledButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: widget.sedangMenyelesaikan ? null : _tutup,
             child: const Text('Tutup'),
           ),
       ],
     );
+  }
+
+  void _tutup() {
+    final onClose = widget.onClose;
+    if (onClose != null) {
+      onClose(pembayaran);
+      return;
+    }
+    Navigator.pop(context);
+  }
+
+  Future<void> _selesaikan() async {
+    final onComplete = widget.onComplete;
+    if (onComplete != null) {
+      await onComplete(pembayaran);
+      return;
+    }
+    if (mounted) Navigator.pop(context, pembayaran);
   }
 
   String? get _sisaWaktu {
