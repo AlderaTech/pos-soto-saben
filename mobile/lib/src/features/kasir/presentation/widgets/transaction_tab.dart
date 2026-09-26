@@ -124,7 +124,8 @@ class _TransactionTabState extends State<TransactionTab> {
                   onRetry: controller.muatData,
                 ),
               ],
-              if (controller.sedangMemuatTransaksi) ...[
+              if (controller.sedangMemuatTransaksi &&
+                  !controller.sedangMemuat) ...[
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(minHeight: 2),
               ],

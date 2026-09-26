@@ -21,7 +21,9 @@ void main() {
     final controller =
         KasirController(repository: _FakeKasirRepository(), token: 'token-test')
           ..daftarMenu = const [menu]
-          ..sedangMemuat = false;
+          ..sedangMemuat = false
+          ..sedangMemuatMenu = false
+          ..sedangMemuatTransaksi = false;
     controller.ubahJumlah(menu, 1);
 
     await tester.pumpWidget(
@@ -57,7 +59,9 @@ void main() {
     final controller =
         KasirController(repository: repository, token: 'token-test')
           ..daftarMenu = const [menu]
-          ..sedangMemuat = false;
+          ..sedangMemuat = false
+          ..sedangMemuatMenu = false
+          ..sedangMemuatTransaksi = false;
 
     await tester.pumpWidget(
       ChangeNotifierProvider<KasirController>.value(

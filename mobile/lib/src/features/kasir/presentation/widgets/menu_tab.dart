@@ -92,6 +92,7 @@ class _MenuTabState extends State<MenuTab> {
                 ),
               ],
               if (controller.sedangMemuatMenu &&
+                  !controller.sedangMemuat &&
                   controller.daftarMenu.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(minHeight: 2),
