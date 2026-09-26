@@ -37,7 +37,7 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onChanged);
-    unawaited(widget.controller.muatAwal());
+    _muatAwalSetelahBuild(widget.controller);
     _mulaiTimerRefresh();
   }
 
@@ -47,9 +47,16 @@ class _PesananOnlinePageState extends State<PesananOnlinePage> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onChanged);
       widget.controller.addListener(_onChanged);
-      unawaited(widget.controller.muatAwal());
+      _muatAwalSetelahBuild(widget.controller);
       _mulaiTimerRefresh();
     }
+  }
+
+  void _muatAwalSetelahBuild(PesananOnlineController controller) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.controller != controller) return;
+      unawaited(controller.muatAwal());
+    });
   }
 
   @override
