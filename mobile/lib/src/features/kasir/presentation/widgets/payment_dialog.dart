@@ -70,6 +70,13 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
   @override
   Widget build(BuildContext context) {
     final padding = widget.compact ? 16.0 : 20.0;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dialogInsets = widget.compact ? 24.0 : 40.0;
+    final contentWidth = (screenWidth - dialogInsets - padding * 2).clamp(
+      0.0,
+      420.0,
+    );
+    final scaledText = MediaQuery.textScalerOf(context).scale(16);
     final attemptPending = widget.controller.transaksiPosMenungguRekonsiliasi;
 
     return AlertDialog(
@@ -128,56 +135,50 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
               ).textTheme.labelLarge?.copyWith(color: const Color(0xFF52525B)),
             ),
             const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scaledText = MediaQuery.textScalerOf(context).scale(16);
-                if (constraints.maxWidth < 340 || scaledText > 20) {
-                  return DropdownButtonFormField<String>(
-                    initialValue: paymentMethod,
-                    decoration: const InputDecoration(
-                      labelText: 'Pilih metode pembayaran',
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
-                      DropdownMenuItem(value: 'qris', child: Text('QRIS')),
-                      DropdownMenuItem(value: 'debit', child: Text('Debit')),
-                    ],
-                    onChanged: isSaving || attemptPending
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => paymentMethod = value);
-                            }
-                          },
-                  );
-                }
-
-                return SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'tunai',
-                      label: Text('Tunai'),
-                      icon: Icon(Icons.payments_outlined),
-                    ),
-                    ButtonSegment(
-                      value: 'qris',
-                      label: Text('QRIS'),
-                      icon: Icon(Icons.qr_code_2),
-                    ),
-                    ButtonSegment(
-                      value: 'debit',
-                      label: Text('Debit'),
-                      icon: Icon(Icons.credit_card),
-                    ),
-                  ],
-                  selected: {paymentMethod},
-                  showSelectedIcon: false,
-                  onSelectionChanged: isSaving || attemptPending
-                      ? null
-                      : (value) => setState(() => paymentMethod = value.first),
-                );
-              },
-            ),
+            if (contentWidth < 340 || scaledText > 20)
+              DropdownButtonFormField<String>(
+                initialValue: paymentMethod,
+                decoration: const InputDecoration(
+                  labelText: 'Pilih metode pembayaran',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
+                  DropdownMenuItem(value: 'qris', child: Text('QRIS')),
+                  DropdownMenuItem(value: 'debit', child: Text('Debit')),
+                ],
+                onChanged: isSaving || attemptPending
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => paymentMethod = value);
+                        }
+                      },
+              )
+            else
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'tunai',
+                    label: Text('Tunai'),
+                    icon: Icon(Icons.payments_outlined),
+                  ),
+                  ButtonSegment(
+                    value: 'qris',
+                    label: Text('QRIS'),
+                    icon: Icon(Icons.qr_code_2),
+                  ),
+                  ButtonSegment(
+                    value: 'debit',
+                    label: Text('Debit'),
+                    icon: Icon(Icons.credit_card),
+                  ),
+                ],
+                selected: {paymentMethod},
+                showSelectedIcon: false,
+                onSelectionChanged: isSaving || attemptPending
+                    ? null
+                    : (value) => setState(() => paymentMethod = value.first),
+              ),
           ],
         ),
       ),

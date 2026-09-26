@@ -24,6 +24,7 @@ void main() {
           ..sedangMemuat = false
           ..sedangMemuatMenu = false
           ..sedangMemuatTransaksi = false;
+    addTearDown(controller.dispose);
     controller.ubahJumlah(menu, 1);
 
     await tester.pumpWidget(
@@ -62,6 +63,7 @@ void main() {
           ..sedangMemuat = false
           ..sedangMemuatMenu = false
           ..sedangMemuatTransaksi = false;
+    addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       ChangeNotifierProvider<KasirController>.value(
