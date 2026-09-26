@@ -17,7 +17,7 @@
                 default => 'Menunggu pembayaran',
             };
         @endphp
-        <section class="panel-admin mb-5 border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70" data-pos-payment data-status-url="{{ $pembayaran->status_url }}" data-status="{{ $pembayaran->status }}" data-qr-string="{{ $pembayaran->qr_string ?? '' }}" aria-labelledby="judul-pembayaran-pos">
+        <section class="panel-admin mb-5 border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70" data-pos-payment data-status-url="{{ $pembayaran->status_url }}" data-status="{{ $pembayaran->status }}" data-qr-string="{{ $pembayaran->qr_string ?? '' }}" data-pos-payment-id="{{ $pembayaran->id }}" data-pos-payment-key="{{ $pembayaran->idempotency_key ?? '' }}" data-pos-cashier-id="{{ auth()->id() }}" aria-labelledby="judul-pembayaran-pos">
             <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
                 @if ($pembayaranMenunggu)
                     <div class="mx-auto flex w-full max-w-64 shrink-0 flex-col items-center rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:mx-0">
@@ -54,9 +54,10 @@
         </section>
     @endif
 
-    <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form data-pos-menu-url="{{ route('pos.menu') }}" data-pos-page="1" data-pos-per-page="24" data-pos-has-more="{{ $menuHasMore ? 'true' : 'false' }}">
+    <form method="post" action="{{ route('pos.simpan') }}" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]" data-pos-form data-pos-cashier-id="{{ auth()->id() }}" data-pos-clear-attempt="{{ $errors->any() && ! $errors->has('idempotency_key') && ! request()->filled('pembayaran') ? 'true' : 'false' }}" data-pos-menu-url="{{ route('pos.menu') }}" data-pos-page="1" data-pos-per-page="24" data-pos-has-more="{{ $menuHasMore ? 'true' : 'false' }}">
         @csrf
         <input type="hidden" name="_form_id" value="pos-transaksi">
+        <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
         <div class="hidden" data-pos-selection-inputs aria-hidden="true"></div>
 
         <section class="panel-admin order-2 min-w-0 overflow-hidden xl:order-none">

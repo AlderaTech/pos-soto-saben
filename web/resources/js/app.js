@@ -24,6 +24,62 @@ const bacaJson = (id) => {
 
 const hanyaDigit = (nilai) => String(nilai || '').replace(/\D/g, '');
 
+const kunciPenyimpananPercobaanPos = (cashierId) => `soto-saben-pos-attempt-v1:${cashierId}`;
+
+const bacaPercobaanPos = (cashierId) => {
+    if (!cashierId) return null;
+    try {
+        const value = localStorage.getItem(kunciPenyimpananPercobaanPos(cashierId));
+        return value ? JSON.parse(value) : null;
+    } catch {
+        return null;
+    }
+};
+
+const simpanPercobaanPos = (cashierId, attempt) => {
+    if (!cashierId) return false;
+    try {
+        localStorage.setItem(kunciPenyimpananPercobaanPos(cashierId), JSON.stringify(attempt));
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+const hapusPercobaanPos = (cashierId) => {
+    if (!cashierId) return;
+    try {
+        localStorage.removeItem(kunciPenyimpananPercobaanPos(cashierId));
+    } catch {
+        // If storage is unavailable, a later identical submission remains safe through the server key.
+    }
+};
+
+const tanganiStatusTerminalPercobaanPos = (panel, status) => {
+    if (!['success', 'failed', 'expired'].includes(status)) return;
+    const cashierId = panel?.dataset.posCashierId;
+    const attempt = bacaPercobaanPos(cashierId);
+    if (!attempt) return;
+    const paymentId = String(panel.dataset.posPaymentId || '');
+    const paymentKey = String(panel.dataset.posPaymentKey || '');
+    if ((paymentKey && paymentKey === attempt.idempotency_key)
+        || (paymentId && String(attempt.payment_id || '') === paymentId)) {
+        hapusPercobaanPos(cashierId);
+    } else if (String(attempt.blocked_payment_id || '') === paymentId) {
+        delete attempt.blocked_payment_id;
+        simpanPercobaanPos(cashierId, attempt);
+    }
+};
+
+const initHapusPercobaanPosTerkonfirmasi = () => {
+    const marker = document.querySelector('[data-pos-attempt-clear-key]');
+    if (!marker) return;
+    const attempt = bacaPercobaanPos(marker.dataset.posCashierId);
+    if (attempt?.idempotency_key === marker.dataset.posAttemptClearKey) {
+        hapusPercobaanPos(marker.dataset.posCashierId);
+    }
+};
+
 const formatAngkaIndonesia = (nilai) => {
     const digit = hanyaDigit(nilai);
 
@@ -212,12 +268,18 @@ const initRingkasanPos = () => {
     const pembungkusMuatLagi = form.querySelector('[data-pos-more-wrap]');
     const tombolMuatLagi = form.querySelector('[data-pos-load-more]');
     const kontainerInputSubmit = form.querySelector('[data-pos-selection-inputs]');
+    const inputIdempotency = form.querySelector('[name="idempotency_key"]');
+    const inputCatatan = form.querySelector('[name="catatan"]');
     const templatKartu = document.getElementById('template-pos-menu-card');
     const templatKeranjangKosong = document.getElementById('template-pos-cart-empty');
     const templatTanpaMenu = document.getElementById('template-pos-no-menu');
     const urlMenu = form.dataset.posMenuUrl;
     const perHalaman = Number(form.dataset.posPerPage || 24);
     const pilihan = new Map();
+    const cashierId = form.dataset.posCashierId;
+    let attemptSnapshot = null;
+    let sedangMemulihkan = false;
+    let reservasiSubmitBerjalan = false;
     let halaman = Number(form.dataset.posPage || 1);
     let adaMenuLanjutan = form.dataset.posHasMore === 'true';
     let sedangMemuat = false;
@@ -497,6 +559,82 @@ const initRingkasanPos = () => {
         }
     }
 
+    if (form.dataset.posClearAttempt === 'true') {
+        hapusPercobaanPos(cashierId);
+    } else {
+        attemptSnapshot = bacaPercobaanPos(cashierId);
+    }
+
+    const panelPembayaran = document.querySelector('[data-pos-payment]');
+    if (attemptSnapshot && panelPembayaran) {
+        const paymentId = String(panelPembayaran.dataset.posPaymentId || '');
+        const paymentKey = String(panelPembayaran.dataset.posPaymentKey || '');
+        const isSameAttempt = attemptSnapshot.metode_pembayaran === 'qris'
+            && paymentKey
+            && paymentKey === attemptSnapshot.idempotency_key;
+        if (isSameAttempt) {
+            attemptSnapshot.payment_id = paymentId;
+            simpanPercobaanPos(cashierId, attemptSnapshot);
+            if (['success', 'failed', 'expired'].includes(panelPembayaran.dataset.status)) {
+                hapusPercobaanPos(cashierId);
+                attemptSnapshot = null;
+            }
+        } else if (paymentId) {
+            attemptSnapshot.blocked_payment_id = paymentId;
+            if (['success', 'failed', 'expired'].includes(panelPembayaran.dataset.status)) {
+                delete attemptSnapshot.blocked_payment_id;
+            }
+            simpanPercobaanPos(cashierId, attemptSnapshot);
+        }
+    }
+
+    const paymentToRecover = attemptSnapshot?.payment_id || attemptSnapshot?.blocked_payment_id;
+    if (paymentToRecover && !panelPembayaran) {
+        const urlStatus = new URL(window.location.href);
+        urlStatus.searchParams.set('pembayaran', String(paymentToRecover));
+        window.location.replace(urlStatus);
+        return;
+    }
+
+    if (attemptSnapshot?.idempotency_key && Array.isArray(attemptSnapshot.items)) {
+        sedangMemulihkan = true;
+        inputIdempotency.value = attemptSnapshot.idempotency_key;
+        pilihan.clear();
+        attemptSnapshot.items.forEach((item) => {
+            const id = String(item.id || '');
+            const jumlah = Math.max(parseInt(item.jumlah || 0, 10), 0);
+            if (!id || jumlah < 1) return;
+            pilihan.set(id, {
+                id,
+                nama: String(item.nama || `Menu ${id}`),
+                kategori: String(item.kategori || 'Menu sebelumnya'),
+                kategoriId: String(item.kategoriId || ''),
+                harga: Number(item.harga || 0),
+                stok: Math.max(Number(item.stok || jumlah), jumlah),
+                gambar: item.gambar || null,
+                jumlah,
+            });
+        });
+        if (metodePembayaran && attemptSnapshot.metode_pembayaran) {
+            metodePembayaran.value = attemptSnapshot.metode_pembayaran;
+        }
+        const pulihkanUang = (name, value) => {
+            const hidden = form.querySelector(`[name="${name}"]`);
+            if (!hidden) return;
+            hidden.value = String(Number(value || 0));
+            const display = hidden.closest('[data-uang-field]')?.querySelector('[data-uang-display]');
+            if (display instanceof HTMLInputElement) {
+                display.value = formatAngkaIndonesia(value);
+                display.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        };
+        pulihkanUang('diskon', attemptSnapshot.diskon);
+        pulihkanUang('uang_diterima', attemptSnapshot.uang_diterima);
+        if (inputCatatan) inputCatatan.value = String(attemptSnapshot.catatan || '');
+        statusFetch.textContent = 'Percobaan pembayaran sebelumnya dipulihkan. Kirim ulang tanpa mengubah detail untuk memeriksa atau menyelesaikannya.';
+        form.dataset.posRecoveredAttempt = 'true';
+    }
+
     katalog.querySelectorAll('[data-pos-item]').forEach((kartu) => {
         const produk = produkDariKartu(kartu);
         const jumlahLama = Math.max(parseInt(kartu.querySelector('[data-pos-jumlah]')?.value || '0', 10), 0);
@@ -540,7 +678,17 @@ const initRingkasanPos = () => {
         katalog.querySelectorAll('[data-pos-item]').forEach((kartu) => kartu.classList.remove('pos-menu-card-terpilih'));
         isiRingkasan();
     });
-    form.addEventListener('submit', () => {
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (reservasiSubmitBerjalan) return;
+        if (!navigator.locks?.request) {
+            if (statusSubmit) statusSubmit.textContent = 'Browser ini tidak mendukung penguncian transaksi yang aman antar tab. Buka POS di browser terbaru sebelum menyimpan pembayaran.';
+            return;
+        }
+
+        reservasiSubmitBerjalan = true;
+        form.inert = true;
+        form.setAttribute('aria-busy', 'true');
         kontainerInputSubmit.replaceChildren();
         pilihan.forEach((produk) => {
             if (produk.jumlah <= 0) return;
@@ -550,13 +698,75 @@ const initRingkasanPos = () => {
             input.value = String(produk.jumlah);
             kontainerInputSubmit.append(input);
         });
-        form.setAttribute('aria-busy', 'true');
-        if (tombolSubmit) {
-            tombolSubmit.disabled = true;
-            if (labelSubmit) labelSubmit.textContent = metodePembayaran?.value === 'qris' ? 'Membuat QRIS…' : 'Menyimpan transaksi…';
-        }
-        if (statusSubmit) statusSubmit.textContent = 'Transaksi sedang disimpan.';
+
+        const attempt = {
+            version: 1,
+            idempotency_key: inputIdempotency?.value || '',
+            metode_pembayaran: metodePembayaran?.value || 'tunai',
+            diskon: Number(inputDiskon?.value || 0),
+            uang_diterima: Number(inputUangDiterima?.value || 0),
+            catatan: inputCatatan?.value || '',
+            items: [...pilihan.values()].filter((item) => item.jumlah > 0).map((item) => ({
+                id: item.id,
+                jumlah: item.jumlah,
+                nama: item.nama,
+                kategori: item.kategori,
+                kategoriId: item.kategoriId,
+                harga: item.harga,
+                stok: item.stok,
+            })),
+            payment_id: attemptSnapshot?.payment_id || null,
+            blocked_payment_id: attemptSnapshot?.blocked_payment_id || null,
+        };
+        navigator.locks.request(`soto-saben-pos-submit:${cashierId}`, { mode: 'exclusive' }, () => {
+            const attemptTersimpan = bacaPercobaanPos(cashierId);
+            if (attemptTersimpan?.idempotency_key
+                && attemptTersimpan.idempotency_key !== attempt.idempotency_key) {
+                form.inert = false;
+                form.removeAttribute('aria-busy');
+                if (statusSubmit) statusSubmit.textContent = 'Ada percobaan pembayaran lain yang belum direkonsiliasi di tab ini. Muat ulang halaman untuk memulihkan percobaan tersimpan sebelum membuat transaksi baru.';
+                reservasiSubmitBerjalan = false;
+                return;
+            }
+            if (!attempt.idempotency_key || !simpanPercobaanPos(cashierId, attempt)) {
+                form.inert = false;
+                form.removeAttribute('aria-busy');
+                if (statusSubmit) statusSubmit.textContent = 'Penyimpanan percobaan pembayaran tidak tersedia. Aktifkan penyimpanan situs lalu muat ulang halaman sebelum membayar.';
+                reservasiSubmitBerjalan = false;
+                return;
+            }
+
+            attemptSnapshot = attempt;
+            form.setAttribute('aria-busy', 'true');
+            if (tombolSubmit) {
+                tombolSubmit.disabled = true;
+                if (labelSubmit) labelSubmit.textContent = metodePembayaran?.value === 'qris' ? 'Membuat QRIS…' : 'Menyimpan transaksi…';
+            }
+            if (statusSubmit) statusSubmit.textContent = 'Transaksi sedang disimpan.';
+            form.submit();
+        }).catch(() => {
+            reservasiSubmitBerjalan = false;
+            form.inert = false;
+            form.removeAttribute('aria-busy');
+            if (statusSubmit) statusSubmit.textContent = 'Browser gagal mengunci percobaan pembayaran antar tab. Muat ulang halaman dan coba kembali; transaksi belum dikirim.';
+        });
     });
+
+    if (sedangMemulihkan) {
+        if (metodePembayaran) {
+            const metodePulih = document.createElement('input');
+            metodePulih.type = 'hidden';
+            metodePulih.name = 'metode_pembayaran';
+            metodePulih.value = metodePembayaran.value;
+            form.append(metodePulih);
+            metodePembayaran.disabled = true;
+        }
+        form.querySelectorAll('input:not([type="hidden"]), textarea').forEach((control) => {
+            if ('readOnly' in control) control.readOnly = true;
+        });
+        form.querySelectorAll('select, button[type="button"]').forEach((control) => { control.disabled = true; });
+        if (tombolSubmit) tombolSubmit.setAttribute('aria-label', 'Kirim ulang percobaan pembayaran yang dipulihkan');
+    }
 
     isiRingkasan();
     sinkronkanPaginasi();
@@ -602,9 +812,11 @@ const initPembayaranPos = () => {
     let sedangMemeriksa = false;
 
     const statusTerminal = (status) => ['success', 'failed', 'expired'].includes(status);
+    tanganiStatusTerminalPercobaanPos(panel, statusSaatIni);
     const tampilkanStatus = (status) => {
         statusSaatIni = status;
         panel.dataset.status = status;
+        tanganiStatusTerminalPercobaanPos(panel, status);
         if (status === 'success') {
             if (badge) {
                 badge.textContent = 'Pembayaran berhasil';
@@ -1345,6 +1557,7 @@ const initMenuQr = () => {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+    initHapusPercobaanPosTerkonfirmasi();
     initGrafikDashboard();
     initModalAdmin();
     initFieldUang();

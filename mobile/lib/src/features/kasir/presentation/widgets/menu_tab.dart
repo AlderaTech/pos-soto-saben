@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../../domain/entities/menu_kasir.dart';
@@ -19,26 +17,28 @@ class MenuTab extends StatefulWidget {
 
 class _MenuTabState extends State<MenuTab> {
   final searchController = TextEditingController();
-  Timer? _searchDebounce;
   int? selectedCategoryId;
 
   @override
-  void dispose() {
-    _searchDebounce?.cancel();
-    searchController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    searchController.text = widget.controller.draftPencarianMenu;
+    selectedCategoryId = widget.controller.draftKategoriMenuId;
   }
 
   void _scheduleFilter({int? categoryId, bool categoryChanged = false}) {
     if (categoryChanged) selectedCategoryId = categoryId;
-    _searchDebounce?.cancel();
     setState(() {});
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-      widget.controller.aturFilterMenu(
-        search: searchController.text,
-        kategoriId: selectedCategoryId,
-      );
-    });
+    widget.controller.catatDraftFilterMenu(
+      search: searchController.text,
+      kategoriId: selectedCategoryId,
+    );
+  }
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
   }
 
   @override

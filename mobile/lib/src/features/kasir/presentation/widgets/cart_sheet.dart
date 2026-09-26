@@ -58,13 +58,21 @@ class _CartSheetContent extends StatelessWidget {
                         ),
                       ),
                       TextButton(
-                        onPressed: controller.keranjang.isEmpty
+                        onPressed: controller.keranjang.isEmpty ||
+                                controller.transaksiPosMenungguRekonsiliasi
                             ? null
                             : controller.kosongkanKeranjang,
                         child: const Text('Kosongkan'),
                       ),
                     ],
                   ),
+                  if (controller.transaksiPosMenungguRekonsiliasi) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Pembayaran sebelumnya belum terkonfirmasi. Selesaikan percobaan yang sama sebelum mengubah keranjang.',
+                      style: TextStyle(color: Color(0xFFB45309), fontSize: 12),
+                    ),
+                  ],
                   if (controller.pesanKeranjang != null) ...[
                     const SizedBox(height: 6),
                     Material(

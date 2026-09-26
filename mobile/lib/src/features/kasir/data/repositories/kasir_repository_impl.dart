@@ -7,10 +7,17 @@ import '../../domain/repositories/kasir_repository.dart';
 import '../datasources/kasir_remote_data_source.dart';
 
 class KasirRepositoryImpl
-    implements KasirRepositoryBerhalaman, KasirRepositoryDenganQris {
+    implements
+        KasirRepositoryBerhalaman,
+        KasirRepositoryDenganQris,
+        KasirRepositoryDenganIdentitas {
   KasirRepositoryImpl(this._remoteDataSource);
 
   final KasirRemoteDataSource _remoteDataSource;
+
+  @override
+  Future<int> ambilIdKasir(String token) =>
+      _remoteDataSource.ambilIdKasir(token);
 
   @override
   Future<List<MenuKasir>> ambilMenu(String token) {
@@ -72,12 +79,14 @@ class KasirRepositoryImpl
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+    String? idempotencyKey,
   }) {
     return _remoteDataSource.simpanTransaksi(
       token: token,
       rincian: rincian,
       uangDiterima: uangDiterima,
       metodePembayaran: metodePembayaran,
+      idempotencyKey: idempotencyKey,
     );
   }
 
@@ -85,10 +94,12 @@ class KasirRepositoryImpl
   Future<PembayaranQrisDuitku> mulaiPembayaranQris({
     required String token,
     required List<RincianKirim> rincian,
+    required String idempotencyKey,
   }) {
     return _remoteDataSource.mulaiPembayaranQris(
       token: token,
       rincian: rincian,
+      idempotencyKey: idempotencyKey,
     );
   }
 

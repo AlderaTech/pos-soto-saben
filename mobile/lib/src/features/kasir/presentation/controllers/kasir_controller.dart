@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/error/api_exception.dart';
+import '../../../../core/storage/kasir_attempt_storage.dart';
 import '../../domain/entities/menu_kasir.dart';
 import '../../domain/entities/halaman_data.dart';
 import '../../domain/entities/pembayaran_qris_duitku.dart';
@@ -8,18 +13,34 @@ import '../../domain/entities/transaksi_kasir.dart';
 import '../../domain/repositories/kasir_repository.dart';
 
 class KasirController extends ChangeNotifier {
-  KasirController({required KasirRepository repository, required String token})
-    : _repository = repository,
-      _token = token;
+  KasirController({
+    required KasirRepository repository,
+    required String token,
+    KasirAttemptStorage? attemptStorage,
+  }) : _repository = repository,
+       _token = token,
+       _attemptStorage = attemptStorage,
+       pemulihanPembayaranSelesai = attemptStorage == null;
 
   final KasirRepository _repository;
   final String _token;
+  final KasirAttemptStorage? _attemptStorage;
+  int? _cashierId;
+  Future<void>? _restoreFuture;
+  bool pemulihanPembayaranSelesai;
+  String? galatPemulihanPembayaran;
   var _disposed = false;
   int _menuRequest = 0;
   int _transaksiRequest = 0;
   int _refreshRequest = 0;
   int _menuPage = 0;
   int _transaksiPage = 0;
+  Timer? _menuFilterDebounce;
+  Timer? _transaksiFilterDebounce;
+  String _draftPencarianMenu = '';
+  int? _draftKategoriMenuId;
+  String _draftPencarianTransaksi = '';
+  String _draftStatusTransaksi = 'semua';
 
   final Map<int, int> keranjang = {};
   final Map<int, MenuKasir> _menuCache = {};
@@ -41,10 +62,41 @@ class KasirController extends ChangeNotifier {
   bool menuMemilikiLanjutan = false;
   bool transaksiMemilikiLanjutan = false;
   PembayaranQrisDuitku? _pembayaranQrisAktif;
+  _PercobaanTransaksiPos? _percobaanTransaksiPos;
+  _PercobaanQrisKasir? _percobaanQrisKasir;
 
   bool get pembayaranQrisMenunggu =>
       _pembayaranQrisAktif?.menunggu == true ||
+      _pembayaranQrisAktif?.berhasil == true ||
+      _percobaanQrisKasir != null ||
+      _percobaanTransaksiPos?.conflictPaymentId != null;
+
+  bool get qrisKasirDapatDilanjutkan =>
+      _percobaanQrisKasir != null ||
+      _percobaanTransaksiPos?.conflictPaymentId != null ||
+      _pembayaranQrisAktif?.menunggu == true ||
       _pembayaranQrisAktif?.berhasil == true;
+
+  bool get transaksiPosMenungguRekonsiliasi =>
+      _percobaanTransaksiPos != null || qrisKasirDapatDilanjutkan;
+
+  String? get metodeTransaksiPosTertunda => qrisKasirDapatDilanjutkan
+      ? 'qris'
+      : _percobaanTransaksiPos?.metodePembayaran;
+
+  bool get qrisKonflikTunaiDapatDilanjutkan =>
+      _percobaanTransaksiPos?.conflictPaymentId != null;
+
+  int? get uangDiterimaTransaksiPosTertunda =>
+      _percobaanTransaksiPos?.uangDiterima;
+
+  String get draftPencarianMenu => _draftPencarianMenu;
+
+  int? get draftKategoriMenuId => _draftKategoriMenuId;
+
+  String get draftPencarianTransaksi => _draftPencarianTransaksi;
+
+  String get draftStatusTransaksi => _draftStatusTransaksi;
 
   List<MapEntry<int, String>> get kategoriMenu => _kategoriMenu.entries.toList()
     ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
@@ -69,12 +121,235 @@ class KasirController extends ChangeNotifier {
     final refresh = ++_refreshRequest;
     sedangMemuat = true;
     _notify();
+    try {
+      await _pastikanPercobaanDipulihkan();
+    } catch (error) {
+      galatPemulihanPembayaran = _pesan(error);
+      if (!_disposed && refresh == _refreshRequest) {
+        sedangMemuat = false;
+        _notify();
+      }
+      return;
+    }
     await Future.wait([_muatMenu(reset: true), _muatTransaksi(reset: true)]);
     if (!_disposed && refresh == _refreshRequest) {
       sedangMemuat = false;
       _notify();
     }
   }
+
+  Future<void> _pastikanPercobaanDipulihkan() async {
+    if (pemulihanPembayaranSelesai) return;
+    final existing = _restoreFuture;
+    if (existing != null) return existing;
+    final future = _pulihkanPercobaan();
+    _restoreFuture = future;
+    try {
+      await future;
+    } finally {
+      _restoreFuture = null;
+    }
+  }
+
+  Future<void> _pulihkanPercobaan() async {
+    final storage = _attemptStorage;
+    if (storage == null) {
+      pemulihanPembayaranSelesai = true;
+      return;
+    }
+    if (_repository is! KasirRepositoryDenganIdentitas) {
+      throw StateError('Repository tidak dapat memverifikasi identitas kasir.');
+    }
+    final id = await (_repository as KasirRepositoryDenganIdentitas)
+        .ambilIdKasir(_token);
+    _cashierId = id;
+    final record = await storage.read(id);
+    if (record != null) {
+      final rawItems = record['rincian'];
+      if (rawItems is! List || rawItems.isEmpty) {
+        throw StateError(
+          'Data pemulihan pembayaran rusak. Hubungi administrator sebelum menerima pembayaran baru.',
+        );
+      }
+      final items = rawItems
+          .whereType<Map>()
+          .map(
+            (item) => RincianKirim(
+              menuId: int.parse('${item['menu_id']}'),
+              jumlah: int.parse('${item['jumlah']}'),
+            ),
+          )
+          .toList(growable: false);
+      final kind = record['type']?.toString();
+      if (items.length != rawItems.length ||
+          items.any((item) => item.menuId <= 0 || item.jumlah <= 0)) {
+        throw StateError(
+          'Rincian pemulihan pembayaran tidak valid. Hubungi administrator.',
+        );
+      }
+      if (kind == 'cash_debit') {
+        final method = record['metode_pembayaran']?.toString();
+        final received = int.tryParse('${record['uang_diterima']}');
+        final key = record['idempotency_key']?.toString();
+        if (method == null ||
+            (method != 'tunai' && method != 'debit') ||
+            received == null ||
+            !_validIdempotencyKey(key)) {
+          throw StateError(
+            'Data pemulihan pembayaran tunai/debit tidak lengkap. Hubungi administrator.',
+          );
+        }
+        _percobaanTransaksiPos = _PercobaanTransaksiPos(
+          idempotencyKey: key!,
+          rincian: items,
+          uangDiterima: received,
+          metodePembayaran: method,
+          conflictPaymentId: int.tryParse('${record['conflict_payment_id']}'),
+        );
+        _hydrateMenuSnapshot(record['menu_snapshot']);
+        final rawPayment = record['qris_payment'];
+        if (rawPayment is Map) {
+          _pembayaranQrisAktif = _paymentFromMap(
+            Map<String, dynamic>.from(rawPayment),
+          );
+        }
+        keranjang
+          ..clear()
+          ..addEntries(items.map((item) => MapEntry(item.menuId, item.jumlah)));
+      } else if (kind == 'qris') {
+        final key = record['idempotency_key']?.toString();
+        if (!_validIdempotencyKey(key)) {
+          throw StateError(
+            'Data pemulihan QRIS tidak lengkap. Hubungi administrator.',
+          );
+        }
+        if (key != null) {
+          _percobaanQrisKasir = _PercobaanQrisKasir(
+            items,
+            idempotencyKey: key,
+            conflictPaymentId: int.tryParse('${record['conflict_payment_id']}'),
+          );
+          _hydrateMenuSnapshot(record['menu_snapshot']);
+          keranjang
+            ..clear()
+            ..addEntries(
+              items.map((item) => MapEntry(item.menuId, item.jumlah)),
+            );
+          final rawPayment = record['payment'];
+          if (rawPayment is Map) {
+            _pembayaranQrisAktif = _paymentFromMap(
+              Map<String, dynamic>.from(rawPayment),
+            );
+          }
+        }
+      } else {
+        throw StateError(
+          'Jenis pemulihan pembayaran tidak dikenali. Hubungi administrator.',
+        );
+      }
+    }
+    pemulihanPembayaranSelesai = true;
+    galatPemulihanPembayaran = null;
+    _notify();
+  }
+
+  Future<void> _simpanPercobaan(Map<String, dynamic>? record) async {
+    final storage = _attemptStorage;
+    final id = _cashierId;
+    if (storage == null || id == null) return;
+    if (record == null) {
+      await storage.clear(id);
+    } else {
+      await storage.write(id, record);
+    }
+  }
+
+  Future<void> _persistCashAttempt({PembayaranQrisDuitku? qrisPayment}) async {
+    final attempt = _percobaanTransaksiPos;
+    if (attempt == null) return;
+    await _simpanPercobaan({
+      'type': 'cash_debit',
+      ..._rincianJson(attempt.rincian),
+      'metode_pembayaran': attempt.metodePembayaran,
+      'uang_diterima': attempt.uangDiterima,
+      'idempotency_key': attempt.idempotencyKey,
+      if (attempt.conflictPaymentId != null)
+        'conflict_payment_id': attempt.conflictPaymentId,
+      'menu_snapshot': _menuSnapshot(attempt.rincian),
+      if (qrisPayment != null || _pembayaranQrisAktif != null)
+        'qris_payment': _paymentMap(qrisPayment ?? _pembayaranQrisAktif!),
+    });
+  }
+
+  Map<String, dynamic> _rincianJson(List<RincianKirim> items) => {
+    'rincian': items
+        .map((item) => {'menu_id': item.menuId, 'jumlah': item.jumlah})
+        .toList(),
+  };
+
+  List<Map<String, dynamic>> _menuSnapshot(List<RincianKirim> items) => items
+      .map((item) => _menuCache[item.menuId])
+      .whereType<MenuKasir>()
+      .map(
+        (menu) => {
+          'id': menu.id,
+          'nama': menu.nama,
+          'harga_jual': menu.hargaJual,
+          'stok_menu': menu.stokMenu,
+          'kategori': menu.kategori,
+          'kategori_id': menu.kategoriId,
+          'gambar_url': menu.gambarUrl,
+        },
+      )
+      .toList(growable: false);
+
+  void _hydrateMenuSnapshot(Object? raw) {
+    if (raw is! List) return;
+    for (final item in raw.whereType<Map>()) {
+      final map = Map<String, dynamic>.from(item);
+      final id = int.tryParse('${map['id']}');
+      final price = int.tryParse('${map['harga_jual']}');
+      final stock = int.tryParse('${map['stok_menu']}');
+      if (id == null || price == null || stock == null || map['nama'] == null) {
+        continue;
+      }
+      _menuCache.putIfAbsent(
+        id,
+        () => MenuKasir(
+          id: id,
+          nama: '${map['nama']}',
+          hargaJual: price,
+          stokMenu: stock,
+          kategori: map['kategori']?.toString(),
+          kategoriId: int.tryParse('${map['kategori_id']}'),
+          gambarUrl: map['gambar_url']?.toString(),
+        ),
+      );
+    }
+  }
+
+  Map<String, dynamic> _paymentMap(PembayaranQrisDuitku payment) => {
+    'id': payment.id,
+    'status': payment.status,
+    'merchant_order_id': payment.merchantOrderId,
+    'amount': payment.amount,
+    'expires_at': payment.expiresAt?.toIso8601String(),
+    'reference': payment.reference,
+    'qr_string': payment.qrString,
+    'payment_url': payment.paymentUrl,
+  };
+
+  PembayaranQrisDuitku _paymentFromMap(Map<String, dynamic> map) =>
+      PembayaranQrisDuitku(
+        id: int.parse('${map['id']}'),
+        status: '${map['status']}',
+        merchantOrderId: '${map['merchant_order_id'] ?? ''}',
+        amount: int.tryParse('${map['amount']}') ?? 0,
+        expiresAt: DateTime.tryParse('${map['expires_at']}'),
+        reference: map['reference']?.toString(),
+        qrString: map['qr_string']?.toString(),
+        paymentUrl: map['payment_url']?.toString(),
+      );
 
   Future<void> aturFilterMenu({required String search, int? kategoriId}) async {
     final keyword = search.trim();
@@ -89,6 +364,21 @@ class KasirController extends ChangeNotifier {
     galatMenu = null;
     _notify();
     await _muatMenuPage(1, request: request, append: false);
+  }
+
+  void catatDraftFilterMenu({required String search, int? kategoriId}) {
+    _draftPencarianMenu = search;
+    _draftKategoriMenuId = kategoriId;
+    _menuFilterDebounce?.cancel();
+    _menuFilterDebounce = Timer(const Duration(milliseconds: 350), () {
+      _menuFilterDebounce = null;
+      unawaited(
+        aturFilterMenu(
+          search: _draftPencarianMenu,
+          kategoriId: _draftKategoriMenuId,
+        ),
+      );
+    });
   }
 
   Future<void> muatMenuLanjutan() async {
@@ -181,6 +471,24 @@ class KasirController extends ChangeNotifier {
     await _muatTransaksiPage(1, request: request, append: false);
   }
 
+  void catatDraftFilterTransaksi({
+    required String search,
+    required String status,
+  }) {
+    _draftPencarianTransaksi = search;
+    _draftStatusTransaksi = status;
+    _transaksiFilterDebounce?.cancel();
+    _transaksiFilterDebounce = Timer(const Duration(milliseconds: 350), () {
+      _transaksiFilterDebounce = null;
+      unawaited(
+        aturFilterTransaksi(
+          search: _draftPencarianTransaksi,
+          status: _draftStatusTransaksi,
+        ),
+      );
+    });
+  }
+
   Future<void> muatTransaksiLanjutan() async {
     if (!transaksiMemilikiLanjutan ||
         memuatTransaksiLanjutan ||
@@ -247,6 +555,9 @@ class KasirController extends ChangeNotifier {
   void _ingatMenu(List<MenuKasir> menus) {
     for (final menu in menus) {
       final oldMenu = _menuCache[menu.id];
+      if (_keranjangTerkunci && keranjang.containsKey(menu.id)) {
+        continue;
+      }
       if (keranjang.containsKey(menu.id) &&
           oldMenu != null &&
           oldMenu.hargaJual != menu.hargaJual) {
@@ -288,6 +599,7 @@ class KasirController extends ChangeNotifier {
     List<MenuKasir> menus, {
     required bool katalogLengkap,
   }) {
+    if (_keranjangTerkunci) return;
     final idsReturned = menus.map((menu) => menu.id).toSet();
     var adjusted = false;
     for (final menu in menus) {
@@ -352,6 +664,13 @@ class KasirController extends ChangeNotifier {
       return;
     }
     if (_disposed || request != _menuRequest) return;
+    if (_keranjangTerkunci) {
+      for (final menu in active) {
+        _menuCache.putIfAbsent(menu.id, () => menu);
+      }
+      _notify();
+      return;
+    }
 
     final activeById = {for (final menu in active) menu.id: menu};
     var adjusted = false;
@@ -402,6 +721,12 @@ class KasirController extends ChangeNotifier {
   }
 
   void ubahJumlah(MenuKasir menu, int perubahan) {
+    if (_keranjangTerkunci) {
+      pesanKeranjang =
+          'Pembayaran sebelumnya belum terkonfirmasi. Selesaikan atau verifikasi pembayaran yang sama sebelum mengubah keranjang.';
+      _notify();
+      return;
+    }
     if (pembayaranQrisMenunggu) {
       pesanKeranjang =
           'Keranjang dikunci selama pembayaran QRIS masih menunggu.';
@@ -422,6 +747,12 @@ class KasirController extends ChangeNotifier {
   }
 
   void kosongkanKeranjang() {
+    if (_keranjangTerkunci) {
+      pesanKeranjang =
+          'Pembayaran sebelumnya belum terkonfirmasi. Selesaikan atau verifikasi pembayaran yang sama sebelum mengosongkan keranjang.';
+      _notify();
+      return;
+    }
     if (pembayaranQrisMenunggu) {
       pesanKeranjang =
           'Keranjang dikunci selama pembayaran QRIS masih menunggu.';
@@ -446,21 +777,81 @@ class KasirController extends ChangeNotifier {
     required int uangDiterima,
     required String metodePembayaran,
   }) async {
+    if (!pemulihanPembayaranSelesai) {
+      throw StateError(
+        galatPemulihanPembayaran ?? 'Identitas kasir belum diverifikasi.',
+      );
+    }
+    final attempt = _percobaanTransaksiPos;
+    if (qrisKasirDapatDilanjutkan &&
+        !(attempt != null &&
+            attempt.conflictPaymentId == null &&
+            _percobaanQrisKasir == null &&
+            _pembayaranQrisAktif == null)) {
+      throw StateError(
+        'Pembayaran QRIS masih aktif atau belum pasti. Selesaikan atau verifikasi QRIS sebelum memilih metode lain.',
+      );
+    }
+    if (attempt != null &&
+        (attempt.metodePembayaran != metodePembayaran ||
+            attempt.uangDiterima != uangDiterima ||
+            !_rincianSama(attempt.rincian, _rincianKeranjang()))) {
+      throw StateError(
+        'Hasil pembayaran sebelumnya belum pasti. Ulangi dengan keranjang, metode, dan nominal yang sama.',
+      );
+    }
     if (pembayaranQrisMenunggu) {
       throw StateError(
         'Selesaikan atau tunggu QRIS yang masih aktif sebelum menerima pembayaran lain.',
       );
     }
-    final rincian = keranjang.entries
-        .map((item) => RincianKirim(menuId: item.key, jumlah: item.value))
-        .toList();
-    final transaksi = await _repository.simpanTransaksi(
-      token: _token,
-      rincian: rincian,
-      uangDiterima: uangDiterima,
-      metodePembayaran: metodePembayaran,
-    );
+    final currentRincian = _rincianKeranjang();
+    final percobaan =
+        attempt ??
+        _PercobaanTransaksiPos(
+          idempotencyKey: _buatIdempotencyKey(),
+          rincian: currentRincian,
+          uangDiterima: uangDiterima,
+          metodePembayaran: metodePembayaran,
+        );
+    _percobaanTransaksiPos = percobaan;
+    await _persistCashAttempt();
+    _notify();
 
+    late final TransaksiKasir transaksi;
+    try {
+      transaksi = await _repository.simpanTransaksi(
+        token: _token,
+        rincian: percobaan.rincian,
+        uangDiterima: percobaan.uangDiterima,
+        metodePembayaran: percobaan.metodePembayaran,
+        idempotencyKey: percobaan.idempotencyKey,
+      );
+    } catch (error) {
+      if (error is ApiException &&
+          error.code == 'pending_qris_payment' &&
+          error.paymentId != null) {
+        percobaan.conflictPaymentId = error.paymentId;
+        await _persistCashAttempt();
+        try {
+          final payment = await _ambilStatusQrisKasir(error.paymentId!);
+          await _persistCashAttempt(qrisPayment: payment);
+        } catch (_) {
+          // Keep the attempt locked and retry status recovery from the dialog.
+        }
+        _notify();
+        rethrow;
+      }
+      if (error is ApiException && error.definiteClientRejection) {
+        await _simpanPercobaan(null);
+        _percobaanTransaksiPos = null;
+        _notify();
+      }
+      rethrow;
+    }
+
+    await _simpanPercobaan(null);
+    _percobaanTransaksiPos = null;
     keranjang.clear();
     pesanKeranjang = null;
     _notify();
@@ -469,31 +860,175 @@ class KasirController extends ChangeNotifier {
     return transaksi;
   }
 
+  Future<PembayaranQrisDuitku> _ambilStatusQrisKasir(int id) async {
+    final repository = _repository;
+    if (repository is! KasirRepositoryDenganQris) {
+      throw StateError('Pemulihan status QRIS belum tersedia.');
+    }
+    final qrisRepository = repository as KasirRepositoryDenganQris;
+    final payment = await qrisRepository.periksaPembayaranDuitku(
+      token: _token,
+      pembayaran: PembayaranQrisDuitku(
+        id: id,
+        status: 'pending',
+        merchantOrderId: '',
+        amount: 0,
+        expiresAt: null,
+      ),
+    );
+    _pembayaranQrisAktif = payment.menunggu || payment.berhasil
+        ? payment
+        : null;
+    _notify();
+    return payment;
+  }
+
+  Future<PembayaranQrisDuitku> ambilQrisKonflikTunai() async {
+    final id = _percobaanTransaksiPos?.conflictPaymentId;
+    if (id == null) {
+      throw StateError(
+        'Tidak ada QRIS tertunda yang terkait dengan transaksi ini.',
+      );
+    }
+    final payment = await _ambilStatusQrisKasir(id);
+    if (payment.kedaluwarsa || payment.gagal) {
+      await tandaiQrisKonflikTunaiSelesai(payment);
+    } else {
+      await _persistCashAttempt(qrisPayment: payment);
+    }
+    return payment;
+  }
+
+  Future<void> tandaiQrisKonflikTunaiSelesai(
+    PembayaranQrisDuitku payment,
+  ) async {
+    final attempt = _percobaanTransaksiPos;
+    if (attempt == null ||
+        attempt.conflictPaymentId != payment.id ||
+        !payment.terminal) {
+      throw StateError('Status pembayaran QRIS belum dapat direkonsiliasi.');
+    }
+    attempt.conflictPaymentId = null;
+    _pembayaranQrisAktif = null;
+    await _persistCashAttempt();
+    _notify();
+  }
+
   Future<PembayaranQrisDuitku> mulaiPembayaranQris() async {
-    if (keranjang.isEmpty) {
+    if (!pemulihanPembayaranSelesai) {
+      throw StateError(
+        galatPemulihanPembayaran ?? 'Identitas kasir belum diverifikasi.',
+      );
+    }
+    if (_percobaanTransaksiPos != null) {
+      throw StateError(
+        'Hasil pembayaran tunai/debit sebelumnya belum pasti. Ulangi pembayaran yang sama sebelum memilih QRIS.',
+      );
+    }
+    var attempt = _percobaanQrisKasir;
+    var active = _pembayaranQrisAktif;
+    if (attempt == null && active != null && keranjang.isEmpty) {
+      if (active.memilikiInstruksiPembayaran) return active;
+      throw StateError(
+        'Keranjang tidak tersedia untuk memulihkan QRIS. Hubungi administrator sebelum membuat pembayaran baru.',
+      );
+    }
+    if (keranjang.isEmpty && attempt == null && active == null) {
       throw StateError('Keranjang kosong. Tambahkan menu sebelum membayar.');
     }
     final repository = _repository;
     if (repository is! KasirRepositoryDenganQris) {
       throw StateError('Pembayaran QRIS Duitku belum tersedia.');
     }
+    final qrisRepository = repository as KasirRepositoryDenganQris;
 
-    final aktif = _pembayaranQrisAktif;
-    if (aktif?.menunggu == true || aktif?.berhasil == true) {
-      final terbaru = await periksaPembayaranDuitku(aktif!);
-      if (terbaru.menunggu || terbaru.berhasil) return terbaru;
+    attempt ??= _PercobaanQrisKasir(
+      _rincianKeranjang(),
+      idempotencyKey: _buatIdempotencyKey(),
+    );
+    _percobaanQrisKasir ??= attempt;
+    attempt = _percobaanQrisKasir!;
+    await _persistQrisAttempt();
+    _notify();
+
+    final conflictId = attempt.conflictPaymentId;
+    if (conflictId != null) {
+      final recovered = await _reconcilePaymentId(conflictId);
+      if (recovered != null && (recovered.menunggu || recovered.berhasil))
+        return recovered;
+      // The cached active value predates reconciliation. After a terminal
+      // foreign invoice, checking it again would clear this local attempt.
+      active = null;
     }
 
-    final rincian = keranjang.entries
-        .map((item) => RincianKirim(menuId: item.key, jumlah: item.value))
-        .toList(growable: false);
-    final payment = await repository.mulaiPembayaranQris(
-      token: _token,
-      rincian: rincian,
-    );
-    _pembayaranQrisAktif = payment;
+    final activePayment = active;
+    if (activePayment != null &&
+        (activePayment.menunggu || activePayment.berhasil)) {
+      PembayaranQrisDuitku? latest;
+      try {
+        latest = await periksaPembayaranDuitku(activePayment);
+      } catch (_) {
+        if (activePayment.memilikiInstruksiPembayaran) return activePayment;
+      }
+      final checkedPayment = latest;
+      if (checkedPayment?.berhasil == true) return checkedPayment!;
+      if (checkedPayment != null &&
+          checkedPayment.menunggu &&
+          checkedPayment.memilikiInstruksiPembayaran) {
+        return checkedPayment;
+      }
+      if (checkedPayment?.terminal == true) {
+        // The verified terminal invoice released its key. Start a fresh
+        // attempt for the still-current basket with a new key.
+        attempt =
+            _percobaanQrisKasir ??
+            _PercobaanQrisKasir(
+              _rincianKeranjang(),
+              idempotencyKey: _buatIdempotencyKey(),
+            );
+        _percobaanQrisKasir = attempt;
+      }
+    }
+
+    _percobaanQrisKasir ??= attempt;
+    attempt = _percobaanQrisKasir!;
+    // Persist immediately before every POST, including after status recovery
+    // may have cleared an attempt record.
+    await _persistQrisAttempt();
     _notify();
-    return payment;
+    try {
+      final payment = await qrisRepository.mulaiPembayaranQris(
+        token: _token,
+        rincian: attempt.rincian,
+        idempotencyKey: attempt.idempotencyKey,
+      );
+      _pembayaranQrisAktif = payment.menunggu || payment.berhasil
+          ? payment
+          : null;
+      if (payment.kedaluwarsa || payment.gagal) {
+        await _simpanPercobaan(null);
+        _percobaanQrisKasir = null;
+      } else {
+        await _persistQrisAttempt();
+      }
+      _notify();
+      return payment;
+    } catch (error) {
+      if (error is ApiException &&
+          error.statusCode == 409 &&
+          error.paymentId != null) {
+        _percobaanQrisKasir!.conflictPaymentId = error.paymentId;
+        await _persistQrisAttempt();
+        final recovered = await _reconcilePaymentId(error.paymentId!);
+        if (recovered != null) return recovered;
+      } else if (error is ApiException && error.definiteClientRejection) {
+        await _simpanPercobaan(null);
+        _percobaanQrisKasir = null;
+        _pembayaranQrisAktif = null;
+        _notify();
+      }
+      rethrow;
+    }
   }
 
   Future<PembayaranQrisDuitku> periksaPembayaranDuitku(
@@ -503,13 +1038,39 @@ class KasirController extends ChangeNotifier {
     if (repository is! KasirRepositoryDenganQris) {
       throw StateError('Pembayaran QRIS Duitku belum tersedia.');
     }
-    final payment = await repository.periksaPembayaranDuitku(
+    final qrisRepository = repository as KasirRepositoryDenganQris;
+    final payment = await qrisRepository.periksaPembayaranDuitku(
       token: _token,
       pembayaran: pembayaran,
     );
     _pembayaranQrisAktif = payment.menunggu || payment.berhasil
         ? payment
         : null;
+    final cashAttempt = _percobaanTransaksiPos;
+    if (cashAttempt?.conflictPaymentId == payment.id) {
+      if (payment.kedaluwarsa || payment.gagal) {
+        cashAttempt!.conflictPaymentId = null;
+        _pembayaranQrisAktif = null;
+        await _persistCashAttempt();
+      } else {
+        await _persistCashAttempt(qrisPayment: payment);
+      }
+      _notify();
+      return payment;
+    }
+    if (payment.kedaluwarsa || payment.gagal) {
+      final attempt = _percobaanQrisKasir;
+      if (attempt?.conflictPaymentId == payment.id) {
+        attempt!.conflictPaymentId = null;
+        _pembayaranQrisAktif = null;
+        await _persistQrisAttempt();
+      } else {
+        await _simpanPercobaan(null);
+        _percobaanQrisKasir = null;
+      }
+    } else if (_percobaanQrisKasir != null) {
+      await _persistQrisAttempt(payment: payment);
+    }
     _notify();
     return payment;
   }
@@ -521,16 +1082,99 @@ class KasirController extends ChangeNotifier {
       throw StateError('Duitku belum mengonfirmasi pembayaran QRIS.');
     }
     final transaction = payment.transaksi!;
+    final attempt = _percobaanQrisKasir;
+    final foreignPayment = attempt?.conflictPaymentId == payment.id;
     _pembayaranQrisAktif = null;
-    keranjang.clear();
-    pesanKeranjang = null;
+    if (foreignPayment) {
+      attempt!.conflictPaymentId = null;
+      await _persistQrisAttempt();
+    } else {
+      await _simpanPercobaan(null);
+      _percobaanQrisKasir = null;
+      keranjang.clear();
+      pesanKeranjang = null;
+    }
     _notify();
     await muatData();
     return transaction;
   }
 
+  Future<void> _persistQrisAttempt({PembayaranQrisDuitku? payment}) async {
+    final attempt = _percobaanQrisKasir;
+    if (attempt == null) return;
+    await _simpanPercobaan({
+      'type': 'qris',
+      ..._rincianJson(attempt.rincian),
+      'idempotency_key': attempt.idempotencyKey,
+      'menu_snapshot': _menuSnapshot(attempt.rincian),
+      if (attempt.conflictPaymentId != null)
+        'conflict_payment_id': attempt.conflictPaymentId,
+      if (payment != null || _pembayaranQrisAktif != null)
+        'payment': _paymentMap(payment ?? _pembayaranQrisAktif!),
+    });
+  }
+
+  Future<PembayaranQrisDuitku?> _reconcilePaymentId(int id) async {
+    final repository = _repository;
+    if (repository is! KasirRepositoryDenganQris) return null;
+    final qrisRepository = repository as KasirRepositoryDenganQris;
+    final placeholder = PembayaranQrisDuitku(
+      id: id,
+      status: 'pending',
+      merchantOrderId: '',
+      amount: 0,
+      expiresAt: null,
+    );
+    final payment = await qrisRepository.periksaPembayaranDuitku(
+      token: _token,
+      pembayaran: placeholder,
+    );
+    _pembayaranQrisAktif = payment.menunggu || payment.berhasil
+        ? payment
+        : null;
+    if (payment.kedaluwarsa || payment.gagal) {
+      final attempt = _percobaanQrisKasir;
+      if (attempt?.conflictPaymentId == id) {
+        attempt!.conflictPaymentId = null;
+        await _persistQrisAttempt();
+      }
+    } else {
+      await _persistQrisAttempt(payment: payment);
+    }
+    _notify();
+    return payment;
+  }
+
   String _pesan(Object error) =>
       error.toString().replaceFirst('Exception: ', '');
+
+  String _buatIdempotencyKey() => List<int>.generate(
+    16,
+    (_) => Random.secure().nextInt(256),
+  ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+
+  bool _validIdempotencyKey(String? key) =>
+      key != null && RegExp(r'^[0-9a-f]{32}$').hasMatch(key);
+
+  List<RincianKirim> _rincianKeranjang() => keranjang.entries
+      .map((item) => RincianKirim(menuId: item.key, jumlah: item.value))
+      .toList(growable: false);
+
+  bool _rincianSama(List<RincianKirim> first, List<RincianKirim> second) {
+    if (first.length != second.length) return false;
+    for (var index = 0; index < first.length; index++) {
+      if (first[index].menuId != second[index].menuId ||
+          first[index].jumlah != second[index].jumlah) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool get _keranjangTerkunci =>
+      !pemulihanPembayaranSelesai ||
+      _percobaanTransaksiPos != null ||
+      qrisKasirDapatDilanjutkan;
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -539,6 +1183,36 @@ class KasirController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _menuFilterDebounce?.cancel();
+    _transaksiFilterDebounce?.cancel();
     super.dispose();
   }
+}
+
+class _PercobaanTransaksiPos {
+  _PercobaanTransaksiPos({
+    required this.idempotencyKey,
+    required List<RincianKirim> rincian,
+    required this.uangDiterima,
+    required this.metodePembayaran,
+    this.conflictPaymentId,
+  }) : rincian = List.unmodifiable(rincian);
+
+  final String idempotencyKey;
+  final List<RincianKirim> rincian;
+  final int uangDiterima;
+  final String metodePembayaran;
+  int? conflictPaymentId;
+}
+
+class _PercobaanQrisKasir {
+  _PercobaanQrisKasir(
+    List<RincianKirim> rincian, {
+    required this.idempotencyKey,
+    this.conflictPaymentId,
+  }) : rincian = List.unmodifiable(rincian);
+
+  final List<RincianKirim> rincian;
+  final String idempotencyKey;
+  int? conflictPaymentId;
 }

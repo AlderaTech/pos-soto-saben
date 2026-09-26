@@ -17,12 +17,13 @@ class QuantityControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final locked = controller.transaksiPosMenungguRekonsiliasi;
     return Row(
       children: [
         _QuantityButton(
           icon: Icons.remove,
           tooltip: 'Kurangi',
-          onPressed: quantity == 0
+          onPressed: locked || quantity == 0
               ? null
               : () => controller.ubahJumlah(menu, -1),
         ),
@@ -36,7 +37,7 @@ class QuantityControl extends StatelessWidget {
         _QuantityButton(
           icon: Icons.add,
           tooltip: 'Tambah',
-          onPressed: menu.stokMenu == 0
+          onPressed: locked || menu.stokMenu == 0
               ? null
               : () => controller.ubahJumlah(menu, 1),
         ),

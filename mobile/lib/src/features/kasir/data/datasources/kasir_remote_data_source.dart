@@ -10,6 +10,15 @@ class KasirRemoteDataSource {
 
   final ApiClient _client;
 
+  Future<int> ambilIdKasir(String token) async {
+    final data = await _client.getJson('/saya', token: token);
+    final user = data['data'];
+    if (user is! Map || int.tryParse('${user['id']}') == null) {
+      throw StateError('Identitas kasir tidak dapat diverifikasi.');
+    }
+    return int.parse('${user['id']}');
+  }
+
   Future<List<MenuKasir>> ambilMenu(String token) async {
     final page = await ambilMenuHalaman(token);
     return page.data;
@@ -102,6 +111,7 @@ class KasirRemoteDataSource {
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+    String? idempotencyKey,
   }) async {
     final data = await _client.postJson(
       '/transaksi',
@@ -113,6 +123,7 @@ class KasirRemoteDataSource {
         'uang_diterima': uangDiterima,
         'diskon': 0,
         'metode_pembayaran': metodePembayaran,
+        if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       },
       pesanFallback: 'Transaksi gagal disimpan.',
     );
@@ -123,6 +134,7 @@ class KasirRemoteDataSource {
   Future<PembayaranQrisDuitku> mulaiPembayaranQris({
     required String token,
     required List<RincianKirim> rincian,
+    required String idempotencyKey,
   }) async {
     final response = await _client.postJson(
       '/transaksi/qris',
@@ -133,6 +145,7 @@ class KasirRemoteDataSource {
             .toList(),
         'uang_diterima': 0,
         'diskon': 0,
+        'idempotency_key': idempotencyKey,
       },
       pesanFallback: 'QRIS Duitku gagal dibuat.',
     );

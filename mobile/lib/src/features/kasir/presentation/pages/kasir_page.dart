@@ -25,6 +25,25 @@ class _KasirPageState extends State<KasirPage> {
   int pageIndex = 0;
 
   Future<void> _openCart(KasirController controller) async {
+    if (!controller.pemulihanPembayaranSelesai) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            controller.galatPemulihanPembayaran ??
+                'Memverifikasi pembayaran kasir yang tertunda. Coba lagi sebentar.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (controller.qrisKasirDapatDilanjutkan) {
+      final transaction = await showPaymentDialog(context, controller);
+      if (transaction != null && mounted) {
+        _showTransactionSuccess(transaction);
+      }
+      return;
+    }
+
     if (controller.keranjang.isEmpty) {
       ScaffoldMessenger.of(
         context,
@@ -161,6 +180,32 @@ class _KasirPageState extends State<KasirPage> {
                     key: ValueKey('memuat'),
                     child: CircularProgressIndicator(),
                   )
+                : !controller.pemulihanPembayaranSelesai
+                ? Center(
+                    key: const ValueKey('pulihkan-pembayaran'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.lock_clock_outlined, size: 36),
+                          const SizedBox(height: 12),
+                          Text(
+                            controller.galatPemulihanPembayaran ??
+                                'Memverifikasi identitas dan pembayaran tertunda.',
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: controller.sedangMemuat
+                                ? null
+                                : () => controller.muatData(),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Coba lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
                 : Stack(
                     key: ValueKey(pageIndex),
                     children: [
@@ -251,8 +296,9 @@ class _CartButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label =
-        '${controller.jumlahItem} item - ${formatRupiah.format(controller.totalKeranjang)}';
+    final label = controller.qrisKasirDapatDilanjutkan
+        ? 'Lanjutkan pembayaran QRIS'
+        : '${controller.jumlahItem} item - ${formatRupiah.format(controller.totalKeranjang)}';
 
     if (compact) {
       return FloatingActionButton(

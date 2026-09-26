@@ -10,6 +10,7 @@ use App\Models\PesananOnline;
 use App\Models\RincianTransaksi;
 use App\Models\RiwayatStokMenu;
 use App\Models\Transaksi;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -18,120 +19,209 @@ class LayananTransaksi
     /**
      * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
      */
-    public function buat(array $rincian, float $uangDiterima, string $metodePembayaran, float $diskon, ?Pengguna $pengguna, ?string $catatan = null): Transaksi
-    {
-        return DB::transaction(function () use ($rincian, $uangDiterima, $metodePembayaran, $diskon, $pengguna, $catatan): Transaksi {
-            $barisValid = collect($rincian)
-                ->map(fn (array $baris) => [
-                    'menu_id' => (int) $baris['menu_id'],
-                    'jumlah' => (int) $baris['jumlah'],
-                ])
-                ->filter(fn (array $baris) => $baris['menu_id'] > 0 && $baris['jumlah'] > 0)
-                ->groupBy('menu_id')
-                ->map(fn ($barisMenu, $menuId) => [
-                    'menu_id' => (int) $menuId,
-                    'jumlah' => (int) $barisMenu->sum('jumlah'),
-                ])
-                ->values();
+    public function buat(
+        array $rincian,
+        float $uangDiterima,
+        string $metodePembayaran,
+        float $diskon,
+        Pengguna $pengguna,
+        string $idempotencyKey,
+        ?string $catatan = null,
+    ): Transaksi {
+        if (! preg_match('/\A[a-f0-9]{32}\z/', $idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi harus berupa 32 karakter heksadesimal lowercase.']);
+        }
+        if (! in_array($metodePembayaran, ['tunai', 'debit'], true)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi hanya berlaku untuk transaksi kasir tunai atau debit.']);
+        }
 
-            if ($barisValid->isEmpty()) {
-                throw ValidationException::withMessages([
-                    'rincian' => 'Minimal satu menu harus dipilih.',
-                ]);
-            }
+        $requestHash = $this->hashPermintaanTransaksi($rincian, $uangDiterima, $metodePembayaran, $diskon, $catatan);
 
-            $menuIds = $barisValid->pluck('menu_id')->all();
-            $daftarMenu = Menu::query()
-                ->with('resep.bahan')
-                ->whereIn('id', $menuIds)
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
+        try {
+            return DB::transaction(function () use ($rincian, $uangDiterima, $metodePembayaran, $diskon, $pengguna, $catatan, $idempotencyKey, $requestHash): Transaksi {
+                if ($pengguna && in_array($metodePembayaran, ['tunai', 'debit'], true)) {
+                    // Serialize payment-method changes against both retries and new cashier QRIS attempts.
+                    Pengguna::query()->lockForUpdate()->findOrFail($pengguna->id);
+                }
 
-            $subtotal = 0;
-            foreach ($barisValid as $baris) {
-                $menu = $daftarMenu->get($baris['menu_id']);
+                $existing = Transaksi::query()
+                    ->where('pengguna_id', $pengguna->id)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+                if ($existing) {
+                    return $this->transaksiIdempotenYangSama($existing, $requestHash);
+                }
 
-                if (! $menu || ! $menu->status_aktif) {
+                if ($pengguna && in_array($metodePembayaran, ['tunai', 'debit'], true)) {
+                    $pembayaranQrisMenunggu = PembayaranDuitku::query()
+                        ->where('status', 'pending')
+                        ->where('jenis', 'transaksi')
+                        ->whereHas('transaksi', fn ($query) => $query->where('pengguna_id', $pengguna->id))
+                        ->orderBy('id')
+                        ->first(['id']);
+                    if ($pembayaranQrisMenunggu) {
+                        throw new KonflikPembayaranQrisKasir((int) $pembayaranQrisMenunggu->id);
+                    }
+                }
+
+                $barisValid = collect($rincian)
+                    ->map(fn (array $baris) => [
+                        'menu_id' => (int) $baris['menu_id'],
+                        'jumlah' => (int) $baris['jumlah'],
+                    ])
+                    ->filter(fn (array $baris) => $baris['menu_id'] > 0 && $baris['jumlah'] > 0)
+                    ->groupBy('menu_id')
+                    ->map(fn ($barisMenu, $menuId) => [
+                        'menu_id' => (int) $menuId,
+                        'jumlah' => (int) $barisMenu->sum('jumlah'),
+                    ])
+                    ->values();
+
+                if ($barisValid->isEmpty()) {
                     throw ValidationException::withMessages([
-                        'rincian' => 'Menu yang dipilih tidak tersedia.',
+                        'rincian' => 'Minimal satu menu harus dipilih.',
                     ]);
                 }
 
-                if ($menu->stok_menu < $baris['jumlah']) {
+                $menuIds = $barisValid->pluck('menu_id')->all();
+                $daftarMenu = Menu::query()
+                    ->with('resep.bahan')
+                    ->whereIn('id', $menuIds)
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                $subtotal = 0;
+                foreach ($barisValid as $baris) {
+                    $menu = $daftarMenu->get($baris['menu_id']);
+
+                    if (! $menu || ! $menu->status_aktif) {
+                        throw ValidationException::withMessages([
+                            'rincian' => 'Menu yang dipilih tidak tersedia.',
+                        ]);
+                    }
+
+                    if ($menu->stok_menu < $baris['jumlah']) {
+                        throw ValidationException::withMessages([
+                            'rincian' => "Stok {$menu->nama} tidak cukup.",
+                        ]);
+                    }
+
+                    $subtotal += (float) $menu->harga_jual * $baris['jumlah'];
+                }
+
+                $totalBayar = max($subtotal - $diskon, 0);
+
+                if ($uangDiterima < $totalBayar) {
                     throw ValidationException::withMessages([
-                        'rincian' => "Stok {$menu->nama} tidak cukup.",
+                        'uang_diterima' => 'Uang diterima kurang dari total bayar.',
                     ]);
                 }
 
-                $subtotal += (float) $menu->harga_jual * $baris['jumlah'];
-            }
-
-            $totalBayar = max($subtotal - $diskon, 0);
-
-            if ($uangDiterima < $totalBayar) {
-                throw ValidationException::withMessages([
-                    'uang_diterima' => 'Uang diterima kurang dari total bayar.',
-                ]);
-            }
-
-            $transaksi = Transaksi::query()->create([
-                'kode_transaksi' => $this->kodeTransaksi(),
-                'pengguna_id' => $pengguna?->id,
-                'nama_kasir' => $pengguna?->nama ?? 'Admin',
-                'tanggal_transaksi' => now(),
-                'subtotal' => $subtotal,
-                'diskon' => $diskon,
-                'total_bayar' => $totalBayar,
-                'uang_diterima' => $uangDiterima,
-                'uang_kembali' => $uangDiterima - $totalBayar,
-                'metode_pembayaran' => $metodePembayaran,
-                'status' => 'selesai',
-                'catatan' => $catatan,
-            ]);
-
-            foreach ($barisValid as $baris) {
-                /** @var Menu $menu */
-                $menu = $daftarMenu->get($baris['menu_id']);
-                $stokSebelum = $menu->stok_menu;
-                $menu->decrement('stok_menu', $baris['jumlah']);
-
-                RiwayatStokMenu::query()->create([
-                    'menu_id' => $menu->id,
+                $transaksi = Transaksi::query()->create([
+                    'kode_transaksi' => $this->kodeTransaksi(),
                     'pengguna_id' => $pengguna?->id,
-                    'tipe_pergerakan' => 'keluar',
-                    'jumlah' => $baris['jumlah'],
-                    'stok_sebelum' => $stokSebelum,
-                    'stok_sesudah' => $stokSebelum - $baris['jumlah'],
-                    'keterangan' => "Transaksi {$transaksi->kode_transaksi}",
+                    'nama_kasir' => $pengguna?->nama ?? 'Admin',
+                    'tanggal_transaksi' => now(),
+                    'subtotal' => $subtotal,
+                    'diskon' => $diskon,
+                    'total_bayar' => $totalBayar,
+                    'uang_diterima' => $uangDiterima,
+                    'uang_kembali' => $uangDiterima - $totalBayar,
+                    'metode_pembayaran' => $metodePembayaran,
+                    'status' => 'selesai',
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
+                    'catatan' => $catatan,
                 ]);
 
-                $rincianTransaksi = RincianTransaksi::query()->create([
-                    'transaksi_id' => $transaksi->id,
-                    'menu_id' => $menu->id,
-                    'nama_menu' => $menu->nama,
-                    'harga_jual' => $menu->harga_jual,
-                    'jumlah' => $baris['jumlah'],
-                    'subtotal' => (float) $menu->harga_jual * $baris['jumlah'],
-                ]);
+                foreach ($barisValid as $baris) {
+                    /** @var Menu $menu */
+                    $menu = $daftarMenu->get($baris['menu_id']);
+                    $stokSebelum = $menu->stok_menu;
+                    $menu->decrement('stok_menu', $baris['jumlah']);
 
-                foreach ($menu->resep as $resep) {
-                    $bahan = $resep->bahan;
-                    $jumlahBahan = (float) $resep->jumlah_bahan * $baris['jumlah'];
-
-                    PemakaianBahan::query()->create([
-                        'transaksi_id' => $transaksi->id,
-                        'rincian_transaksi_id' => $rincianTransaksi->id,
-                        'bahan_id' => $bahan->id,
-                        'nama_bahan' => $bahan->nama,
-                        'jumlah_bahan' => $jumlahBahan,
-                        'satuan' => $bahan->satuan,
+                    RiwayatStokMenu::query()->create([
+                        'menu_id' => $menu->id,
+                        'pengguna_id' => $pengguna?->id,
+                        'tipe_pergerakan' => 'keluar',
+                        'jumlah' => $baris['jumlah'],
+                        'stok_sebelum' => $stokSebelum,
+                        'stok_sesudah' => $stokSebelum - $baris['jumlah'],
+                        'keterangan' => "Transaksi {$transaksi->kode_transaksi}",
                     ]);
+
+                    $rincianTransaksi = RincianTransaksi::query()->create([
+                        'transaksi_id' => $transaksi->id,
+                        'menu_id' => $menu->id,
+                        'nama_menu' => $menu->nama,
+                        'harga_jual' => $menu->harga_jual,
+                        'jumlah' => $baris['jumlah'],
+                        'subtotal' => (float) $menu->harga_jual * $baris['jumlah'],
+                    ]);
+
+                    foreach ($menu->resep as $resep) {
+                        $bahan = $resep->bahan;
+                        $jumlahBahan = (float) $resep->jumlah_bahan * $baris['jumlah'];
+
+                        PemakaianBahan::query()->create([
+                            'transaksi_id' => $transaksi->id,
+                            'rincian_transaksi_id' => $rincianTransaksi->id,
+                            'bahan_id' => $bahan->id,
+                            'nama_bahan' => $bahan->nama,
+                            'jumlah_bahan' => $jumlahBahan,
+                            'satuan' => $bahan->satuan,
+                        ]);
+                    }
                 }
+
+                return $transaksi->load('rincian', 'pemakaianBahan');
+            }, 5);
+        } catch (QueryException $exception) {
+            // A simultaneous insert can win the unique key after both requests pass their initial lookup.
+            $existing = Transaksi::query()
+                ->where('pengguna_id', $pengguna->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+            if (! $existing) {
+                throw $exception;
             }
 
-            return $transaksi->load('rincian', 'pemakaianBahan');
-        });
+            return $this->transaksiIdempotenYangSama($existing, $requestHash);
+        }
+    }
+
+    private function transaksiIdempotenYangSama(Transaksi $transaksi, ?string $requestHash): Transaksi
+    {
+        if ($requestHash === null || ! hash_equals((string) $transaksi->request_hash, $requestHash)) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Kunci idempotensi ini sudah digunakan untuk data transaksi yang berbeda.',
+            ]);
+        }
+
+        return $transaksi->load('rincian', 'pemakaianBahan');
+    }
+
+    /** @param array<int, array{menu_id:int|string,jumlah:int|string}> $rincian */
+    private function hashPermintaanTransaksi(array $rincian, float $uangDiterima, string $metodePembayaran, float $diskon, ?string $catatan): string
+    {
+        $rincianKanonik = collect($rincian)
+            ->groupBy(fn (array $baris): int => (int) $baris['menu_id'])
+            ->map(fn ($baris, $menuId): array => [
+                'menu_id' => (int) $menuId,
+                'jumlah' => (int) $baris->sum(fn (array $item): int => (int) $item['jumlah']),
+            ])
+            ->sortKeys()
+            ->values()
+            ->all();
+
+        return hash('sha256', json_encode([
+            'rincian' => $rincianKanonik,
+            'uang_diterima' => number_format($uangDiterima, 2, '.', ''),
+            'metode_pembayaran' => $metodePembayaran,
+            'diskon' => number_format($diskon, 2, '.', ''),
+            'catatan' => $catatan,
+        ], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -227,7 +317,7 @@ class LayananTransaksi
             }
 
             return $transaksi->load('rincian');
-        });
+        }, 5);
     }
 
     public function selesaikanQrisMenunggu(Transaksi $transaksi): Transaksi
@@ -361,7 +451,7 @@ class LayananTransaksi
             ]);
 
             return $transaksi->load('rincian', 'pemakaianBahan');
-        });
+        }, 5);
     }
 
     public function batalkan(Transaksi $transaksi, ?Pengguna $pengguna, string $alasan): Transaksi

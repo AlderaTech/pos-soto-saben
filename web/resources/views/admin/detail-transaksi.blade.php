@@ -3,6 +3,10 @@
 @section('konten')
     @php($formAktif = old('_form_id') === 'transaksi.batalkan.'.$transaksi->id)
 
+    @if (session()->has('pos_attempt_clear_key'))
+        <span hidden data-pos-attempt-clear-key="{{ session('pos_attempt_clear_key') }}" data-pos-cashier-id="{{ auth()->id() }}"></span>
+    @endif
+
     <section class="mx-auto max-w-4xl space-y-5">
         <nav class="flex flex-wrap items-center justify-between gap-3 print:hidden" aria-label="Aksi detail transaksi">
             <a href="{{ route('transaksi') }}" class="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-zinc-600 transition hover:bg-white hover:text-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-100">

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/utils/currency_input.dart';
@@ -137,6 +138,25 @@ class _DialogPembayaranQrisState extends State<_DialogPembayaranQris> {
               const Text(
                 'Pindai QR ini menggunakan aplikasi pembayaran customer.',
                 textAlign: TextAlign.center,
+              ),
+            ] else if (isPending &&
+                pembayaran.paymentUrl?.trim().isNotEmpty == true) ...[
+              SelectableText(
+                pembayaran.paymentUrl!,
+                textAlign: TextAlign.center,
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: pembayaran.paymentUrl!),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Tautan pembayaran disalin.')),
+                  );
+                },
+                icon: const Icon(Icons.copy_outlined),
+                label: const Text('Salin tautan pembayaran'),
               ),
             ] else ...[
               Icon(

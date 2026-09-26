@@ -16,6 +16,7 @@ abstract class KasirRepository {
     required List<RincianKirim> rincian,
     required int uangDiterima,
     required String metodePembayaran,
+    String? idempotencyKey,
   });
 }
 
@@ -39,12 +40,17 @@ abstract interface class KasirRepositoryBerhalaman implements KasirRepository {
   });
 }
 
+abstract interface class KasirRepositoryDenganIdentitas {
+  Future<int> ambilIdKasir(String token);
+}
+
 /// Capability interface kept separate so existing repository fakes and
 /// integrations that only support cash/debit remain source-compatible.
 abstract interface class KasirRepositoryDenganQris {
   Future<PembayaranQrisDuitku> mulaiPembayaranQris({
     required String token,
     required List<RincianKirim> rincian,
+    required String idempotencyKey,
   });
 
   Future<PembayaranQrisDuitku> periksaPembayaranDuitku({

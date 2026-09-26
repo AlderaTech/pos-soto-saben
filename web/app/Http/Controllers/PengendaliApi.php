@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Layanan\LayananTransaksi;
 use App\Layanan\LayananPembayaranDuitku;
+use App\Layanan\KonflikPembayaranQrisKasir;
 use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\Pengguna;
@@ -185,21 +186,31 @@ class PengendaliApi extends Controller
             'diskon' => ['nullable', 'numeric', 'min:0'],
             'metode_pembayaran' => ['required', Rule::in(['tunai', 'debit'])],
             'catatan' => ['nullable', 'string'],
+            'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
         ]);
 
-        $transaksi = $layananTransaksi->buat(
-            $data['rincian'],
-            (float) $data['uang_diterima'],
-            $data['metode_pembayaran'],
-            (float) ($data['diskon'] ?? 0),
-            $request->user(),
-            $data['catatan'] ?? null,
-        );
+        try {
+            $transaksi = $layananTransaksi->buat(
+                $data['rincian'],
+                (float) $data['uang_diterima'],
+                $data['metode_pembayaran'],
+                (float) ($data['diskon'] ?? 0),
+                $request->user(),
+                $data['idempotency_key'],
+                $data['catatan'] ?? null,
+            );
+        } catch (KonflikPembayaranQrisKasir $exception) {
+            return response()->json([
+                'code' => $exception->errorCode,
+                'message' => $exception->getMessage(),
+                'payment_id' => $exception->paymentId,
+            ], 409);
+        }
 
         return response()->json([
             'message' => 'Transaksi berhasil disimpan.',
             'data' => $transaksi,
-        ], 201);
+        ], $transaksi->wasRecentlyCreated ? 201 : 200);
     }
 
     public function simpanTransaksiQris(Request $request, LayananPembayaranDuitku $layanan): JsonResponse
@@ -211,14 +222,24 @@ class PengendaliApi extends Controller
             'uang_diterima' => ['required', 'numeric', 'in:0'],
             'diskon' => ['nullable', 'numeric', 'min:0'],
             'catatan' => ['nullable', 'string'],
+            'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
         ]);
 
-        $pembayaran = $layanan->buatQrisKasir(
-            $data['rincian'],
-            (float) ($data['diskon'] ?? 0),
-            $request->user(),
-            $data['catatan'] ?? null,
-        );
+        try {
+            $pembayaran = $layanan->buatQrisKasir(
+                $data['rincian'],
+                (float) ($data['diskon'] ?? 0),
+                $request->user(),
+                $data['idempotency_key'],
+                $data['catatan'] ?? null,
+            );
+        } catch (KonflikPembayaranQrisKasir $exception) {
+            return response()->json([
+                'code' => $exception->errorCode,
+                'message' => $exception->getMessage(),
+                'payment_id' => $exception->paymentId,
+            ], 409);
+        }
         $transaksi = $pembayaran->transaksi;
 
         return response()->json([

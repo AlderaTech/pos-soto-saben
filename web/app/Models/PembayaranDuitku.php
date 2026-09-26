@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'reference',
     'transaksi_id',
     'pesanan_online_id',
+    'kasir_id',
+    'idempotency_key',
     'jenis',
     'metode',
     'request_hash',
@@ -46,5 +48,10 @@ class PembayaranDuitku extends Model
     public function pesananOnline(): BelongsTo
     {
         return $this->belongsTo(PesananOnline::class, 'pesanan_online_id');
+    }
+
+    public function kasir(): BelongsTo
+    {
+        return $this->belongsTo(Pengguna::class, 'kasir_id');
     }
 }

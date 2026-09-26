@@ -28,4 +28,7 @@ class PembayaranQrisDuitku {
   bool get kedaluwarsa => status == 'expired';
   bool get gagal => status == 'failed';
   bool get terminal => berhasil || kedaluwarsa || gagal;
+  bool get memilikiInstruksiPembayaran =>
+      qrString?.trim().isNotEmpty == true ||
+      paymentUrl?.trim().isNotEmpty == true;
 }

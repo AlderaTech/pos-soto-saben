@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['kode_transaksi', 'pengguna_id', 'nama_kasir', 'tanggal_transaksi', 'subtotal', 'diskon', 'total_bayar', 'uang_diterima', 'uang_kembali', 'metode_pembayaran', 'status', 'dibatalkan_oleh', 'dibatalkan_pada', 'alasan_pembatalan', 'catatan'])]
+#[Fillable(['kode_transaksi', 'pengguna_id', 'nama_kasir', 'tanggal_transaksi', 'subtotal', 'diskon', 'total_bayar', 'uang_diterima', 'uang_kembali', 'metode_pembayaran', 'status', 'idempotency_key', 'request_hash', 'dibatalkan_oleh', 'dibatalkan_pada', 'alasan_pembatalan', 'catatan'])]
 class Transaksi extends Model
 {
     public const CREATED_AT = 'dibuat_pada';

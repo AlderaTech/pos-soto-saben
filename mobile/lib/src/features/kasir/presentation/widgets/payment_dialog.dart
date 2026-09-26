@@ -14,7 +14,9 @@ Future<TransaksiKasir?> showPaymentDialog(
   final width = MediaQuery.sizeOf(context).width;
   final compact = width < 340;
   final receivedMoney = TextEditingController(
-    text: formatInputUang(controller.totalKeranjang),
+    text: formatInputUang(
+      controller.uangDiterimaTransaksiPosTertunda ?? controller.totalKeranjang,
+    ),
   );
   TransaksiKasir? transaction;
 
@@ -55,13 +57,20 @@ class _PaymentDialogContent extends StatefulWidget {
 }
 
 class _PaymentDialogContentState extends State<_PaymentDialogContent> {
-  var paymentMethod = 'tunai';
+  late String paymentMethod;
   var isSaving = false;
   String? paymentMessage;
 
   @override
+  void initState() {
+    super.initState();
+    paymentMethod = widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+  }
+
+  @override
   Widget build(BuildContext context) {
     final padding = widget.compact ? 16.0 : 20.0;
+    final attemptPending = widget.controller.transaksiPosMenungguRekonsiliasi;
 
     return AlertDialog(
       constraints: const BoxConstraints(maxWidth: 460),
@@ -93,6 +102,13 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _PaymentSummary(controller: widget.controller),
+            if (attemptPending) ...[
+              const SizedBox(height: 12),
+              const _PaymentError(
+                message:
+                    'Hasil pembayaran sebelumnya belum dapat dipastikan. Ulangi dengan metode dan nominal yang sama untuk memeriksa transaksi.',
+              ),
+            ],
             if (paymentMessage != null) ...[
               const SizedBox(height: 12),
               _PaymentError(message: paymentMessage!),
@@ -102,7 +118,7 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
               FieldUang(
                 controller: widget.receivedMoney,
                 labelText: 'Uang Diterima',
-                enabled: !isSaving,
+                enabled: !isSaving && !attemptPending,
               ),
             const SizedBox(height: 12),
             Text(
@@ -126,7 +142,7 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                       DropdownMenuItem(value: 'qris', child: Text('QRIS')),
                       DropdownMenuItem(value: 'debit', child: Text('Debit')),
                     ],
-                    onChanged: isSaving
+                    onChanged: isSaving || attemptPending
                         ? null
                         : (value) {
                             if (value != null) {
@@ -156,7 +172,7 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                   ],
                   selected: {paymentMethod},
                   showSelectedIcon: false,
-                  onSelectionChanged: isSaving
+                  onSelectionChanged: isSaving || attemptPending
                       ? null
                       : (value) => setState(() => paymentMethod = value.first),
                 );
@@ -183,7 +199,13 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Text(paymentMethod == 'qris' ? 'Buat QRIS' : 'Simpan'),
+                  : Text(
+                      attemptPending
+                          ? 'Coba lagi dengan metode ini'
+                          : paymentMethod == 'qris'
+                          ? 'Buat QRIS'
+                          : 'Simpan',
+                    ),
             ),
           ],
         ),
@@ -192,7 +214,9 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
   }
 
   Future<void> _save() async {
-    if (widget.controller.keranjang.isEmpty) {
+    if (widget.controller.keranjang.isEmpty &&
+        !(paymentMethod == 'qris' &&
+            widget.controller.qrisKasirDapatDilanjutkan)) {
       setState(() {
         paymentMessage = 'Keranjang kosong. Tambahkan menu sebelum membayar.';
       });
@@ -213,6 +237,52 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
     });
 
     try {
+      if (paymentMethod == 'qris' &&
+          widget.controller.qrisKonflikTunaiDapatDilanjutkan) {
+        final payment = await widget.controller.ambilQrisKonflikTunai();
+        if (!mounted) return;
+        if (payment.kedaluwarsa || payment.gagal) {
+          setState(() {
+            paymentMethod =
+                widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+            paymentMessage =
+                'QRIS sebelumnya sudah tidak aktif. Keranjang dan pembayaran kasir tetap tersimpan; coba kembali dengan nominal yang sama.';
+            isSaving = false;
+          });
+          return;
+        }
+        final completed = await tampilkanDialogPembayaranQris(
+          context,
+          pembayaran: payment,
+          periksaStatus: widget.controller.periksaPembayaranDuitku,
+        );
+        if (!mounted) return;
+        if (completed == null) {
+          final conflictStillActive =
+              widget.controller.qrisKonflikTunaiDapatDilanjutkan;
+          setState(() {
+            if (!conflictStillActive) {
+              paymentMethod =
+                  widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+            }
+            paymentMessage = conflictStillActive
+                ? 'QRIS tetap aktif. Keranjang dan pembayaran kasir tersimpan; buka kembali pembayaran untuk melanjutkan QRIS ini.'
+                : 'QRIS sudah tidak aktif. Keranjang dan percobaan pembayaran kasir tetap tersimpan; coba kembali dengan nominal yang sama.';
+            isSaving = false;
+          });
+          return;
+        }
+        await widget.controller.tandaiQrisKonflikTunaiSelesai(completed);
+        setState(() {
+          paymentMethod =
+              widget.controller.metodeTransaksiPosTertunda ?? 'tunai';
+          paymentMessage =
+              'QRIS telah terverifikasi. Keranjang dan pembayaran kasir tetap tersimpan; periksa transaksi sebelum melanjutkan.';
+          isSaving = false;
+        });
+        return;
+      }
+
       if (paymentMethod == 'qris') {
         final payment = await widget.controller.mulaiPembayaranQris();
         if (!mounted) return;
@@ -249,7 +319,15 @@ class _PaymentDialogContentState extends State<_PaymentDialogContent> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        paymentMessage = pesanError(error);
+        if (error is ApiException &&
+            error.code == 'pending_qris_payment' &&
+            error.paymentId != null) {
+          paymentMethod = 'qris';
+        }
+        paymentMessage =
+            error is ApiException && error.code == 'pending_qris_payment'
+            ? 'Ada QRIS aktif pada sesi kasir ini. Buka QRIS untuk memeriksa atau melanjutkan invoice tersebut; keranjang dan percobaan pembayaran kasir tetap tersimpan.'
+            : pesanError(error);
         isSaving = false;
       });
     }

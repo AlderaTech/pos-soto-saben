@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../features/auth/presentation/controllers/auth_controller.dart';
+import '../core/storage/kasir_attempt_storage.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/kasir/domain/repositories/kasir_repository.dart';
 import '../features/kasir/domain/repositories/pesanan_online_repository.dart';
@@ -55,6 +56,7 @@ GoRouter buatRouter(AuthController authController) {
                 create: (context) => KasirController(
                   repository: context.read<KasirRepository>(),
                   token: token,
+                  attemptStorage: context.read<KasirAttemptStorage>(),
                 )..muatData(),
               ),
               ChangeNotifierProvider<PesananOnlineController>(

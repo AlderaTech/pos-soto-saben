@@ -108,7 +108,9 @@ class MenuCard extends StatelessWidget {
         ),
       ),
       child: InkWell(
-        onTap: outOfStock ? null : () => controller.ubahJumlah(menu, 1),
+        onTap: outOfStock || controller.transaksiPosMenungguRekonsiliasi
+            ? null
+            : () => controller.ubahJumlah(menu, 1),
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Column(

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -20,30 +18,32 @@ class TransactionTab extends StatefulWidget {
 
 class _TransactionTabState extends State<TransactionTab> {
   final searchController = TextEditingController();
-  Timer? _searchDebounce;
   String status = 'semua';
 
   @override
+  void initState() {
+    super.initState();
+    searchController.text = widget.controller.draftPencarianTransaksi;
+    status = widget.controller.draftStatusTransaksi;
+  }
+
+  @override
   void dispose() {
-    _searchDebounce?.cancel();
     searchController.dispose();
     super.dispose();
   }
 
   void _scheduleSearch() {
-    _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-      widget.controller.aturFilterTransaksi(
-        search: searchController.text,
-        status: status,
-      );
-    });
+    widget.controller.catatDraftFilterTransaksi(
+      search: searchController.text,
+      status: status,
+    );
     setState(() {});
   }
 
   void _chooseStatus(String value) {
     setState(() => status = value);
-    widget.controller.aturFilterTransaksi(
+    widget.controller.catatDraftFilterTransaksi(
       search: searchController.text,
       status: value,
     );

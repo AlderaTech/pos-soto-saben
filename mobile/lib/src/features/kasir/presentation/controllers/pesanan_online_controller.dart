@@ -206,12 +206,24 @@ class PesananOnlineController extends ChangeNotifier {
       if (repository is! PesananOnlineRepositoryDenganQris) {
         throw StateError('Pembayaran QRIS Duitku belum tersedia.');
       }
+      final qrisRepository = repository as PesananOnlineRepositoryDenganQris;
       final aktif = _pembayaranQrisAktif[order.id];
       if (aktif?.menunggu == true || aktif?.berhasil == true) {
-        final terbaru = await periksaPembayaranDuitku(order.id, aktif!);
-        if (terbaru.menunggu || terbaru.berhasil) return terbaru;
+        PembayaranQrisDuitku? terbaru;
+        try {
+          terbaru = await periksaPembayaranDuitku(order.id, aktif!);
+        } catch (_) {
+          if (aktif!.memilikiInstruksiPembayaran) return aktif;
+        }
+        final checkedPayment = terbaru;
+        if (checkedPayment?.berhasil == true) return checkedPayment!;
+        if (checkedPayment != null &&
+            checkedPayment.menunggu &&
+            checkedPayment.memilikiInstruksiPembayaran) {
+          return checkedPayment;
+        }
       }
-      final payment = await repository.mulaiPembayaranQrisPesanan(
+      final payment = await qrisRepository.mulaiPembayaranQrisPesanan(
         token: _token,
         id: order.id,
       );
@@ -231,7 +243,8 @@ class PesananOnlineController extends ChangeNotifier {
     if (repository is! PesananOnlineRepositoryDenganQris) {
       throw StateError('Pembayaran QRIS Duitku belum tersedia.');
     }
-    final payment = await repository.periksaPembayaranDuitku(
+    final qrisRepository = repository as PesananOnlineRepositoryDenganQris;
+    final payment = await qrisRepository.periksaPembayaranDuitku(
       token: _token,
       pembayaran: pembayaran,
     );

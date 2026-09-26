@@ -3,6 +3,7 @@
 namespace App\Layanan;
 
 use App\Models\PembayaranDuitku;
+use App\Models\PembayaranDuitkuIdempotensi;
 use App\Models\Pengguna;
 use App\Models\PesananOnline;
 use App\Models\Transaksi;
@@ -23,17 +24,46 @@ class LayananPembayaranDuitku
     /**
      * @param  array<int, array{menu_id:int,jumlah:int}>  $rincian
      */
-    public function buatQrisKasir(array $rincian, float $diskon, Pengguna $kasir, ?string $catatan = null): PembayaranDuitku
+    public function buatQrisKasir(
+        array $rincian,
+        float $diskon,
+        Pengguna $kasir,
+        string $idempotencyKey,
+        ?string $catatan = null,
+    ): PembayaranDuitku
     {
         $this->duitku->pastikanSiap();
+            if (! preg_match('/\A[a-f0-9]{32}\z/', $idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'Kunci idempotensi harus berupa 32 karakter heksadesimal lowercase.']);
+        }
         $emailKasir = $this->emailKasir($kasir);
         $fingerprint = $this->hashPermintaanQris($rincian, $diskon, $catatan, $kasir->id);
         $menitBerlaku = max(1, min(60, (int) config('services.duitku.qris_expiry_minutes', 10)));
-        [$pembayaran, $baru] = DB::transaction(function () use ($rincian, $diskon, $kasir, $catatan, $fingerprint, $menitBerlaku): array {
+        [$pembayaran, $baru] = DB::transaction(function () use ($rincian, $diskon, $kasir, $catatan, $fingerprint, $menitBerlaku, $idempotencyKey): array {
             // Serialize duplicate submissions from the same cashier, including after the app restarts.
             Pengguna::query()->lockForUpdate()->findOrFail($kasir->id);
+
+            $denganKunci = PembayaranDuitkuIdempotensi::query()
+                ->where('kasir_id', $kasir->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->with('pembayaran.transaksi.rincian')
+                ->lockForUpdate()
+                ->first();
+            if ($denganKunci) {
+                if (! hash_equals((string) $denganKunci->request_hash, $fingerprint)) {
+                    throw new KonflikPembayaranQrisKasir(
+                        (int) $denganKunci->pembayaran_duitku_id,
+                        'idempotency_key_conflict',
+                        'Kunci idempotensi ini sudah digunakan untuk keranjang atau detail QRIS yang berbeda.',
+                    );
+                }
+
+                return [$denganKunci->pembayaran, false];
+            }
+
             $aktif = PembayaranDuitku::query()
                 ->where('status', 'pending')
+                ->where('jenis', 'transaksi')
                 ->whereHas('transaksi', fn ($query) => $query->where('pengguna_id', $kasir->id))
                 ->with('transaksi.rincian')
                 ->latest('id')
@@ -42,10 +72,21 @@ class LayananPembayaranDuitku
 
             if ($aktif) {
                 if (! hash_equals((string) $aktif->request_hash, $fingerprint)) {
-                    throw ValidationException::withMessages([
-                        'pembayaran' => 'Kasir masih memiliki pembayaran QRIS lain yang menunggu. Selesaikan atau tunggu statusnya sebelum membuat transaksi baru.',
+                    throw new KonflikPembayaranQrisKasir((int) $aktif->id);
+                }
+
+                if (blank($aktif->idempotency_key)) {
+                    $aktif->update([
+                        'kasir_id' => $kasir->id,
+                        'idempotency_key' => $idempotencyKey,
                     ]);
                 }
+                PembayaranDuitkuIdempotensi::query()->create([
+                    'kasir_id' => $kasir->id,
+                    'pembayaran_duitku_id' => $aktif->id,
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $fingerprint,
+                ]);
 
                 return [$aktif, false];
             }
@@ -53,17 +94,27 @@ class LayananPembayaranDuitku
             $transaksi = $this->layananTransaksi->buatMenungguQris($rincian, $diskon, $kasir, $catatan);
             $this->validasiNominal($transaksi->total_bayar);
 
-            return [PembayaranDuitku::query()->create([
+            $pembayaran = PembayaranDuitku::query()->create([
                 'merchant_order_id' => $this->buatMerchantOrderId(),
                 'transaksi_id' => $transaksi->id,
+                'kasir_id' => $kasir->id,
                 'jenis' => 'transaksi',
                 'metode' => 'qris',
+                'idempotency_key' => $idempotencyKey,
                 'request_hash' => $fingerprint,
                 'status' => 'pending',
                 'amount' => $transaksi->total_bayar,
                 'expires_at' => now()->addMinutes($menitBerlaku),
-            ]), true];
-        });
+            ]);
+            PembayaranDuitkuIdempotensi::query()->create([
+                'kasir_id' => $kasir->id,
+                'pembayaran_duitku_id' => $pembayaran->id,
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $fingerprint,
+            ]);
+
+            return [$pembayaran, true];
+        }, 5);
 
         if (! $baru) {
             $pembayaran = $this->status($pembayaran);
@@ -78,7 +129,7 @@ class LayananPembayaranDuitku
     public function buatQrisPesananOnline(int $id, Pengguna $kasir): PembayaranDuitku
     {
         $this->duitku->pastikanSiap();
-        [$pesanan, $pembayaran, $baru] = DB::transaction(function () use ($id, $kasir): array {
+        [$pesanan, $pembayaran, $baru, $emailPembayaran] = DB::transaction(function () use ($id, $kasir): array {
             $pesanan = PesananOnline::query()->with('rincian')->lockForUpdate()->findOrFail($id);
             $this->pastikanPesananDapatDibayar($pesanan);
             $emailPembayaran = $this->emailPesananAtauKasir($pesanan, $kasir);
@@ -93,7 +144,7 @@ class LayananPembayaranDuitku
                     throw ValidationException::withMessages(['pembayaran' => 'Pesanan memiliki pembayaran Duitku lain yang masih menunggu. Tunggu hingga statusnya selesai sebelum memilih QRIS.']);
                 }
 
-                return [$pesanan, $aktif, false];
+                return [$pesanan, $aktif, false, $emailPembayaran];
             }
 
             $this->validasiNominal($pesanan->total_bayar);
@@ -102,6 +153,7 @@ class LayananPembayaranDuitku
             $pembayaran = PembayaranDuitku::query()->create([
                 'merchant_order_id' => $this->buatMerchantOrderId(),
                 'pesanan_online_id' => $pesanan->id,
+                'kasir_id' => $kasir->id,
                 'jenis' => 'pesanan_online',
                 'metode' => 'qris',
                 'status' => 'pending',
@@ -109,7 +161,7 @@ class LayananPembayaranDuitku
                 'expires_at' => now()->addMinutes($menitBerlaku),
             ]);
 
-            return [$pesanan, $pembayaran, true];
+            return [$pesanan, $pembayaran, true, $emailPembayaran];
         });
 
         if (! $baru) {
@@ -366,6 +418,11 @@ class LayananPembayaranDuitku
         return [
             'id' => $pembayaran->id,
             'status' => $pembayaran->status === 'paid' ? 'success' : $pembayaran->status,
+            'merchant_order_id' => $pembayaran->merchant_order_id,
+            'reference' => $pembayaran->reference,
+            'amount' => (float) $pembayaran->amount,
+            'qr_string' => $pembayaran->qr_string,
+            'payment_url' => $pembayaran->payment_url,
             'expires_at' => $pembayaran->expires_at?->toIso8601String(),
             'transaksi' => $transaksi ? [
                 'id' => $transaksi->id,
@@ -501,11 +558,16 @@ class LayananPembayaranDuitku
                     $this->layananTransaksi->selesaikanQrisMenunggu($pembayaran->transaksi);
                 } elseif ($pembayaran->pesananOnline) {
                     $jenisMetode = $pembayaran->metode === 'qris' ? 'qris' : 'duitku';
+                    $kasirPemilik = $pembayaran->kasir;
+                    if (! $kasirPemilik && $pembayaran->metode === 'qris') {
+                        // Older cashier QRIS payments predate kasir_id; customer POP is never attributed to staff.
+                        $kasirPemilik = $pembayaran->pesananOnline->penerima;
+                    }
                     $this->layananTransaksi->buatDariPesananOnline(
                         $pembayaran->pesananOnline,
                         (float) $pembayaran->amount,
                         $jenisMetode,
-                        null,
+                        $kasirPemilik,
                     );
                 }
 
@@ -535,7 +597,7 @@ class LayananPembayaranDuitku
                     $this->layananTransaksi->batalkan($pembayaran->transaksi, null, 'Pembayaran Duitku gagal atau kedaluwarsa.');
                 }
             }
-        });
+        }, 5);
 
         $pembayaran->refresh();
         if (in_array($pembayaran->status, ['failed', 'expired'], true) && $pembayaran->pesanan_online_id) {

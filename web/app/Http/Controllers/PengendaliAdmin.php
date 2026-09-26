@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Layanan\LayananAuditAktivitas;
+use App\Layanan\KonflikPembayaranQrisKasir;
 use App\Layanan\LayananTransaksi;
 use App\Layanan\LayananPembayaranDuitku;
 use App\Layanan\PengelolaGambarMenu;
@@ -12,6 +13,7 @@ use App\Models\KategoriMenu;
 use App\Models\Menu;
 use App\Models\PengaturanToko;
 use App\Models\Pengguna;
+use App\Models\PembayaranDuitkuIdempotensi;
 use App\Models\PembayaranDuitku;
 use App\Models\ResepMenu;
 use App\Models\RincianPesananOnline;
@@ -420,7 +422,9 @@ class PengendaliAdmin extends Controller
             }
             $recordPembayaran = $layananPembayaranDuitku->status($queryPembayaran->firstOrFail());
             $pembayaranQris = (object) [
+                'id' => $recordPembayaran->id,
                 'status' => $recordPembayaran->status === 'paid' ? 'success' : $recordPembayaran->status,
+                'idempotency_key' => $this->kunciPercobaanPosPembayaran($request, $recordPembayaran->id, $request->user()),
                 'status_url' => route('pos.pembayaran.status', ['pembayaran' => $recordPembayaran->id]),
                 'kode_transaksi' => $recordPembayaran->transaksi?->kode_transaksi ?? '—',
                 'total' => (float) $recordPembayaran->amount,
@@ -439,7 +443,27 @@ class PengendaliAdmin extends Controller
             'menuApiUrl' => route('pos.menu'),
             'menuFilter' => $menuFilter,
             'pembayaran' => $pembayaranQris,
+            'idempotencyKey' => bin2hex(random_bytes(16)),
         ]);
+    }
+
+    private function kunciPercobaanPosPembayaran(Request $request, int $pembayaranId, Pengguna $kasir): ?string
+    {
+        $kunciDiminta = (string) $request->query('percobaan', '');
+        if ($kunciDiminta !== '' && preg_match('/\A[a-f0-9]{32}\z/', $kunciDiminta)) {
+            $aliasCocok = PembayaranDuitkuIdempotensi::query()
+                ->where('kasir_id', $kasir->id)
+                ->where('pembayaran_duitku_id', $pembayaranId)
+                ->where('idempotency_key', $kunciDiminta)
+                ->exists();
+            if ($aliasCocok) {
+                return $kunciDiminta;
+            }
+        }
+
+        return \App\Models\PembayaranDuitku::query()
+            ->whereKey($pembayaranId)
+            ->value('idempotency_key');
     }
 
     public function menuPos(Request $request): JsonResponse
@@ -524,6 +548,7 @@ class PengendaliAdmin extends Controller
             'diskon' => ['nullable', 'numeric', 'min:0'],
             'metode_pembayaran' => ['required', Rule::in(['tunai', 'qris', 'debit'])],
             'catatan' => ['nullable', 'string'],
+            'idempotency_key' => ['required', 'regex:/\A[a-f0-9]{32}\z/'],
         ]);
 
         $rincian = collect($data['jumlah'])
@@ -536,28 +561,47 @@ class PengendaliAdmin extends Controller
                 return back()->withErrors(['uang_diterima' => 'Untuk QRIS, nominal diterima harus nol; nilai transaksi dihitung dari keranjang.'])->withInput();
             }
 
-            $pembayaran = $layananPembayaranDuitku->buatQrisKasir(
-                $rincian,
-                (float) ($data['diskon'] ?? 0),
-                $request->user(),
-                $data['catatan'] ?? null,
-            );
+            try {
+                $pembayaran = $layananPembayaranDuitku->buatQrisKasir(
+                    $rincian,
+                    (float) ($data['diskon'] ?? 0),
+                    $request->user(),
+                    $data['idempotency_key'],
+                    $data['catatan'] ?? null,
+                );
+            } catch (KonflikPembayaranQrisKasir $exception) {
+                return redirect()
+                    ->route('pos', ['pembayaran' => $exception->paymentId])
+                    ->withErrors(['pembayaran' => $exception->getMessage()])
+                    ->withInput();
+            }
 
             return redirect()
-                ->route('pos', ['pembayaran' => $pembayaran->id])
+                ->route('pos', ['pembayaran' => $pembayaran->id, 'percobaan' => $data['idempotency_key']])
                 ->with('status', 'Transaksi menunggu pembayaran QRIS Duitku.');
         }
 
-        $transaksi = $layananTransaksi->buat(
-            $rincian,
-            (float) $data['uang_diterima'],
-            $data['metode_pembayaran'],
-            (float) ($data['diskon'] ?? 0),
-            $request->user(),
-            $data['catatan'] ?? null,
-        );
+        try {
+            $transaksi = $layananTransaksi->buat(
+                $rincian,
+                (float) $data['uang_diterima'],
+                $data['metode_pembayaran'],
+                (float) ($data['diskon'] ?? 0),
+                $request->user(),
+                $data['idempotency_key'],
+                $data['catatan'] ?? null,
+            );
+        } catch (KonflikPembayaranQrisKasir $exception) {
+            return redirect()
+                ->route('pos', ['pembayaran' => $exception->paymentId])
+                ->withErrors(['pembayaran' => $exception->getMessage()])
+                ->withInput();
+        }
 
-        return redirect()->route('transaksi.detail', $transaksi)->with('status', 'Transaksi berhasil disimpan.');
+        return redirect()
+            ->route('transaksi.detail', $transaksi)
+            ->with('status', 'Transaksi berhasil disimpan.')
+            ->with('pos_attempt_clear_key', $data['idempotency_key']);
     }
 
     public function transaksi(Request $request): View

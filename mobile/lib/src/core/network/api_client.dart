@@ -40,7 +40,12 @@ class ApiClient {
 
       return _bacaRespons(response, 'Gagal memuat data.');
     } on DioException catch (error) {
-      throw ApiException(_pesanDariDio(error, 'Gagal memuat data.'));
+      throw ApiException(
+        _pesanDariDio(error, 'Gagal memuat data.'),
+        statusCode: error.response?.statusCode,
+        code: _kodeDariDio(error),
+        paymentId: _paymentIdDariDio(error),
+      );
     }
   }
 
@@ -65,7 +70,12 @@ class ApiClient {
 
       return Uint8List.fromList(data);
     } on DioException catch (error) {
-      throw ApiException(_pesanDariBerkas(error, pesanFallback));
+      throw ApiException(
+        _pesanDariBerkas(error, pesanFallback),
+        statusCode: error.response?.statusCode,
+        code: _kodeDariDio(error),
+        paymentId: _paymentIdDariDio(error),
+      );
     }
   }
 
@@ -84,7 +94,12 @@ class ApiClient {
 
       return _bacaRespons(response, pesanFallback);
     } on DioException catch (error) {
-      throw ApiException(_pesanDariDio(error, pesanFallback));
+      throw ApiException(
+        _pesanDariDio(error, pesanFallback),
+        statusCode: error.response?.statusCode,
+        code: _kodeDariDio(error),
+        paymentId: _paymentIdDariDio(error),
+      );
     }
   }
 
@@ -98,16 +113,24 @@ class ApiClient {
   ) {
     final data = response.data;
 
+    if ((response.statusCode ?? 500) >= 400) {
+      final message = data is Map
+          ? _pesanDariRespons(Map<String, dynamic>.from(data), pesanFallback)
+          : pesanFallback;
+      throw ApiException(
+        message,
+        statusCode: response.statusCode,
+        code: data is Map ? data['code']?.toString() : null,
+        paymentId: data is Map ? int.tryParse('${data['payment_id']}') : null,
+      );
+    }
+
     if (data is Map<String, dynamic>) {
       return data;
     }
 
     if (data is Map) {
       return Map<String, dynamic>.from(data);
-    }
-
-    if ((response.statusCode ?? 500) >= 400) {
-      throw ApiException(pesanFallback);
     }
 
     return <String, dynamic>{};
@@ -131,6 +154,19 @@ class ApiClient {
     }
 
     return pesanFallback;
+  }
+
+  String? _kodeDariDio(DioException error) {
+    final data = error.response?.data;
+    if (data is Map && data['code'] != null) {
+      return data['code'].toString();
+    }
+    return null;
+  }
+
+  int? _paymentIdDariDio(DioException error) {
+    final data = error.response?.data;
+    return data is Map ? int.tryParse('${data['payment_id']}') : null;
   }
 
   String _pesanDariBerkas(DioException error, String pesanFallback) {

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'core/network/api_client.dart';
 import 'core/storage/session_storage.dart';
+import 'core/storage/kasir_attempt_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/datasources/auth_remote_data_source.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
@@ -25,6 +26,7 @@ class AplikasiPos extends StatefulWidget {
 class _AplikasiPosState extends State<AplikasiPos> {
   late final apiClient = ApiClient();
   late final sessionStorage = SessionStorage();
+  late final kasirAttemptStorage = KasirAttemptStorage();
   late final AuthRepository authRepository = AuthRepositoryImpl(
     remoteDataSource: AuthRemoteDataSource(apiClient),
     sessionStorage: sessionStorage,
@@ -49,6 +51,7 @@ class _AplikasiPosState extends State<AplikasiPos> {
       providers: [
         Provider<ApiClient>.value(value: apiClient),
         Provider<SessionStorage>.value(value: sessionStorage),
+        Provider<KasirAttemptStorage>.value(value: kasirAttemptStorage),
         Provider<AuthRepository>.value(value: authRepository),
         Provider<KasirRepository>.value(value: kasirRepository),
         Provider<PesananOnlineRepository>.value(value: pesananOnlineRepository),
