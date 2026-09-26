@@ -35,6 +35,19 @@
             </header>
 
             <div class="space-y-5 p-5 sm:p-8">
+                @if (session('status'))
+                    <div class="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950" role="status">{{ session('status') }}</div>
+                @endif
+                @if ($errors->any())
+                    <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-900" role="alert">
+                        <p class="font-semibold">Checkout Duitku belum dapat dibuka.</p>
+                        <ul class="mt-1 list-inside list-disc">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
                 @if ($pesanan->status === 'menunggu_verifikasi')
                     <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950"><div class="flex gap-3"><x-lucide-clock-3 class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" /><p>Pesanan Anda telah dikirim. Kasir akan menghubungi Anda untuk memastikan pesanan sebelum menyiapkannya. Pesanan belum dibayar.</p></div></div>
                 @elseif ($pesanan->status === 'diterima')
@@ -52,10 +65,14 @@
                                     @endif
                                 </div>
                             </div>
-                            <form method="post" action="{{ route('pesanan.bayar', ['token' => request()->route('token')]) }}" class="mt-4">
-                                @csrf
-                                <button type="submit" class="tombol-utama min-h-11 w-full">Lanjutkan pembayaran Duitku</button>
-                            </form>
+                            @if (filled($pembayaranAktif->payment_url))
+                                <a href="{{ $pembayaranAktif->payment_url }}" class="tombol-utama mt-4 min-h-11 w-full">Lanjutkan pembayaran Duitku</a>
+                            @else
+                                <form method="post" action="{{ route('pesanan.bayar', ['token' => request()->route('token')]) }}" class="mt-4">
+                                    @csrf
+                                    <button type="submit" class="tombol-utama min-h-11 w-full">Siapkan checkout Duitku</button>
+                                </form>
+                            @endif
                             <p class="mt-2 text-center text-xs leading-5 text-amber-900/80">Pembayaran di kedai dapat dipilih setelah percobaan ini berhasil, gagal, atau kedaluwarsa.</p>
                         </section>
                     @elseif ($dapatBayarOnline)

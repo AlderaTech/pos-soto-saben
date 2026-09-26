@@ -145,6 +145,7 @@ class PesananPublikController extends Controller
             $pembayaranAktif = (object) [
                 'status' => $pembayaranAktif->status,
                 'kedaluwarsa_pada' => $pembayaranAktif->expires_at,
+                'payment_url' => $pembayaranAktif->payment_url,
             ];
         }
         $pesanan->refresh()->load('rincian');

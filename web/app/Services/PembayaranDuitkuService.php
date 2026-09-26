@@ -333,8 +333,9 @@ class PembayaranDuitkuService
         }
 
         try {
+            $jumlahPembayaran = (int) round((float) $pesanan->total_bayar);
             $hasil = $this->duitku->buatPop([
-                'paymentAmount' => (int) round((float) $pesanan->total_bayar),
+                'paymentAmount' => $jumlahPembayaran,
                 'merchantOrderId' => $pembayaran->merchant_order_id,
                 'productDetails' => 'Pesanan '.$pesanan->kode.' Soto Saben',
                 'additionalParam' => '',
@@ -342,11 +343,11 @@ class PembayaranDuitkuService
                 'customerVaName' => mb_substr($pesanan->nama, 0, 20),
                 'email' => $emailPembayaran,
                 'phoneNumber' => $pesanan->nomor_telepon,
-                'itemDetails' => $pesanan->rincian->map(fn ($rincian): array => [
-                    'name' => mb_substr($rincian->nama_menu, 0, 50),
-                    'price' => (int) round((float) $rincian->harga_jual),
-                    'quantity' => (int) $rincian->jumlah,
-                ])->values()->all(),
+                'itemDetails' => [[
+                    'name' => mb_substr('Pesanan '.$pesanan->kode, 0, 50),
+                    'price' => $jumlahPembayaran,
+                    'quantity' => 1,
+                ]],
                 'callbackUrl' => route('api.duitku.callback'),
                 'returnUrl' => route('duitku.kembali', ['merchantOrderId' => $pembayaran->merchant_order_id]),
                 'expiryPeriod' => $this->sisaMenit($pembayaran->expires_at),
@@ -468,8 +469,9 @@ class PembayaranDuitkuService
         }
 
         try {
+            $jumlahPembayaran = (int) round((float) $pesanan->total_bayar);
             $hasil = $this->duitku->buatPop([
-                'paymentAmount' => (int) round((float) $pesanan->total_bayar),
+                'paymentAmount' => $jumlahPembayaran,
                 'merchantOrderId' => $pembayaran->merchant_order_id,
                 'productDetails' => 'Pesanan '.$pesanan->kode.' Soto Saben',
                 'additionalParam' => '',
@@ -477,11 +479,11 @@ class PembayaranDuitkuService
                 'customerVaName' => mb_substr($pesanan->nama, 0, 20),
                 'email' => $pesanan->email,
                 'phoneNumber' => $pesanan->nomor_telepon,
-                'itemDetails' => $pesanan->rincian->map(fn ($rincian): array => [
-                    'name' => mb_substr($rincian->nama_menu, 0, 50),
-                    'price' => (int) round((float) $rincian->harga_jual),
-                    'quantity' => (int) $rincian->jumlah,
-                ])->values()->all(),
+                'itemDetails' => [[
+                    'name' => mb_substr('Pesanan '.$pesanan->kode, 0, 50),
+                    'price' => $jumlahPembayaran,
+                    'quantity' => 1,
+                ]],
                 'callbackUrl' => route('api.duitku.callback'),
                 'returnUrl' => route('pesanan.status', ['token' => $token]),
                 'expiryPeriod' => $this->sisaMenit($pembayaran->expires_at),
@@ -927,8 +929,15 @@ class PembayaranDuitkuService
 
     private function penolakanDefinitif(DuitkuResponseException $exception): bool
     {
-        return $exception->httpStatus < 500
-            && isset($exception->responseBody['statusCode'])
+        if (in_array($exception->httpStatus, [408, 409, 425, 429], true)) {
+            return false;
+        }
+
+        if ($exception->httpStatus >= 400 && $exception->httpStatus < 500) {
+            return true;
+        }
+
+        return isset($exception->responseBody['statusCode'])
             && (string) $exception->responseBody['statusCode'] !== '01'
             && (string) $exception->responseBody['statusCode'] !== '00';
     }

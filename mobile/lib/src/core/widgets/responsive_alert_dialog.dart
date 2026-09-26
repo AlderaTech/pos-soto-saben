@@ -31,12 +31,28 @@ class ResponsiveAlertDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = lebarDialogResponsif(context);
+    final dialogActions = actions;
+    final alignedActions = dialogActions == null || dialogActions.length != 2
+        ? dialogActions
+        : <Widget>[
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: dialogActions[0]),
+                  const SizedBox(width: 8),
+                  Expanded(child: dialogActions[1]),
+                ],
+              ),
+            ),
+          ];
+
     return AlertDialog(
       constraints: BoxConstraints.tightFor(width: width),
       insetPadding: insetDialogResponsif,
       title: title,
       content: content,
-      actions: actions,
+      actions: alignedActions,
       titlePadding: titlePadding,
       contentPadding: contentPadding,
       actionsPadding: actionsPadding,

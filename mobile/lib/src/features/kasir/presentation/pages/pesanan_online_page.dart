@@ -421,6 +421,9 @@ class _PesananCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
+        key: PageStorageKey<String>(
+          'pesanan-online-${status.apiValue}-${order.id}',
+        ),
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Text(
@@ -506,52 +509,66 @@ class _PesananCard extends StatelessWidget {
           if (isBusy)
             const LinearProgressIndicator(minHeight: 2)
           else if (status == StatusPesananOnline.menungguVerifikasi)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: onAccept,
-                  icon: const Icon(Icons.verified_outlined),
-                  label: const Text('Verifikasi & terima'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onReject,
-                  icon: const Icon(Icons.close),
-                  label: const Text('Tolak'),
-                ),
-              ],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: onAccept,
+                      icon: const Icon(Icons.verified_outlined),
+                      label: const Text('Verifikasi & terima'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onReject,
+                      icon: const Icon(Icons.close),
+                      label: const Text('Tolak'),
+                    ),
+                  ),
+                ],
+              ),
             )
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: popPending && !hasCheckoutUrl ? null : onPay,
-                  icon: Icon(
-                    qrisPending
-                        ? Icons.qr_code_2
-                        : popPending
-                        ? Icons.open_in_browser
-                        : Icons.payments_outlined,
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: popPending && !hasCheckoutUrl ? null : onPay,
+                      icon: Icon(
+                        qrisPending
+                            ? Icons.qr_code_2
+                            : popPending
+                            ? Icons.open_in_browser
+                            : Icons.payments_outlined,
+                      ),
+                      label: Text(
+                        popPending
+                            ? hasCheckoutUrl
+                                  ? 'Buka checkout Duitku'
+                                  : 'Menunggu customer'
+                            : qrisPending
+                            ? 'Lanjutkan pembayaran'
+                            : 'Catat pembayaran',
+                      ),
+                    ),
                   ),
-                  label: Text(
-                    popPending
-                        ? hasCheckoutUrl
-                              ? 'Buka checkout Duitku'
-                              : 'Menunggu customer'
-                        : qrisPending
-                        ? 'Lanjutkan pembayaran'
-                        : 'Catat pembayaran',
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: hasPendingPayment ? null : onCancel,
+                      icon: const Icon(Icons.cancel_outlined),
+                      label: const Text('Batalkan'),
+                    ),
                   ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: hasPendingPayment ? null : onCancel,
-                  icon: const Icon(Icons.cancel_outlined),
-                  label: const Text('Batalkan'),
-                ),
-              ],
+                ],
+              ),
             ),
         ],
       ),
