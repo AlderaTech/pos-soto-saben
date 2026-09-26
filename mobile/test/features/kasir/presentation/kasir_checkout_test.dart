@@ -63,8 +63,6 @@ void main() {
           ..sedangMemuat = false
           ..sedangMemuatMenu = false
           ..sedangMemuatTransaksi = false;
-    addTearDown(controller.dispose);
-
     await tester.pumpWidget(
       ChangeNotifierProvider<KasirController>.value(
         value: controller,
@@ -92,6 +90,7 @@ void main() {
 
     expect(find.text('Soto Ayam'), findsWidgets);
     expect(tester.testTextInput.isVisible, isTrue);
+    controller.dispose();
   });
 }
 
