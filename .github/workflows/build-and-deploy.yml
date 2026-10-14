@@ -13,10 +13,11 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile-release.yml"
       - ".github/workflows/build-and-deploy.yml"
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: solvotech/pos-soto-saben
+  IMAGE_NAME: alderatech/pos-soto-saben
   WEB_DIR: web
 
 jobs:

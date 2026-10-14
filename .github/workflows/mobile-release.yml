@@ -52,7 +52,7 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}"
+          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.alfian-gading.my.id/api}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
 
       - name: Analyze Flutter app
@@ -87,7 +87,7 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.solvo-tech.site/api}"
+          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.alfian-gading.my.id/api}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
           flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
           mkdir -p build/release-assets

@@ -59,7 +59,7 @@ Di production, daftarkan cron Laravel berikut setiap menit:
 * * * * * cd /path/ke/web && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-Production web/API tersedia di `https://pos-soto-saben.solvo-tech.site`.
+Production web/API tersedia di `https://pos-soto-saben.alfian-gading.my.id`.
 
 ## API Mobile
 
