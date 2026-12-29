@@ -39,6 +39,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.47.7"
           channel: stable
           cache: true
 
@@ -52,7 +53,7 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.alfian-gading.my.id/api}"
+          API_BASE_URL="${API_BASE_URL:-https://soto-saben.my.id/api}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
 
       - name: Analyze Flutter app
@@ -82,14 +83,27 @@ jobs:
           echo "debug_apk=mobile/build/release-assets/kasir-soto-saben-debug-$TAG_NAME.apk" >> "$GITHUB_OUTPUT"
 
       - name: Build production APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         working-directory: mobile
         env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ANDROID_CERT_SHA256 }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set -euo pipefail
-          API_BASE_URL="${API_BASE_URL:-https://pos-soto-saben.alfian-gading.my.id/api}"
+          API_BASE_URL="${API_BASE_URL:-https://soto-saben.my.id/api}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
-          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+          umask 077
+          export POS_RELEASE_STORE="$RUNNER_TEMP/pos-release.p12"
+          trap 'unlink "$POS_RELEASE_STORE"' EXIT
+          printf %s "${KEYSTORE_BASE64:?}" | base64 --decode > "$POS_RELEASE_STORE"
+          : "${ANDROID_STORE_PASSWORD:?}" "${EXPECTED_CERT:?}"
+          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" --dart-define=API_BASE_URL="$API_BASE_URL"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk" | grep -F "certificate SHA-256 digest: $EXPECTED_CERT"
+          test "$(unzip -p "$apk" assets/flutter_assets/.env)" = "API_BASE_URL=$API_BASE_URL"
           mkdir -p build/release-assets
           cp build/app/outputs/flutter-apk/app-release.apk \
             "build/release-assets/kasir-soto-saben-production-${{ steps.release.outputs.tag_name }}.apk"
@@ -97,12 +111,14 @@ jobs:
       - name: Build debug endpoint APK
         working-directory: mobile
         env:
+          POS_DEBUG_SIGNING: "true"
           API_BASE_URL_DEBUG: ${{ vars.API_BASE_URL_DEBUG }}
         run: |
           set -euo pipefail
           API_BASE_URL="${API_BASE_URL_DEBUG:-https://thankful-midge-noble.ngrok-free.app/api}"
           printf 'API_BASE_URL=%s\n' "$API_BASE_URL" > .env
-          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+          mkdir -p build/release-assets
+          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" --dart-define=API_BASE_URL="$API_BASE_URL"
           cp build/app/outputs/flutter-apk/app-release.apk \
             "build/release-assets/kasir-soto-saben-debug-${{ steps.release.outputs.tag_name }}.apk"
 
@@ -115,7 +131,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Release
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
@@ -125,6 +141,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 10 --max-time 12 https://soto-saben.my.id/up -o /dev/null
           git tag -f "$TAG_NAME" "$GITHUB_SHA"
           git push --force origin "refs/tags/$TAG_NAME"
 

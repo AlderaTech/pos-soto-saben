@@ -30,11 +30,25 @@ android {
         versionName = flutter.versionName
     }
 
+    val releaseStore = System.getenv("POS_RELEASE_STORE")
+    signingConfigs {
+        if (releaseStore != null) {
+            create("production") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("ANDROID_STORE_PASSWORD")
+                keyAlias = "pos-release"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                releaseStore != null -> signingConfigs.getByName("production")
+                System.getenv("POS_DEBUG_SIGNING") == "true" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }
