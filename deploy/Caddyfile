@@ -1,0 +1,9 @@
+soto-saben.my.id {
+    tls {
+        issuer acme {
+            disable_tlsalpn_challenge
+        }
+    }
+    encode zstd gzip
+    reverse_proxy web:80
+}

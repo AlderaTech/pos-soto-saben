@@ -26,10 +26,19 @@ class PenggunaSeeder extends Seeder
         ];
 
         foreach ($daftarPengguna as $pengguna) {
+            $sandi = 'password';
+            if (app()->isProduction()) {
+                $variabel = $pengguna['peran'] === 'pemilik' ? 'POS_OWNER_PASSWORD' : 'POS_CASHIER_PASSWORD';
+                $sandi = getenv($variabel);
+                if (! $sandi) {
+                    throw new \RuntimeException("Kata sandi awal belum diatur di {$variabel}.");
+                }
+            }
+
             Pengguna::query()->firstOrCreate([
                 'email' => $pengguna['email'],
             ], $pengguna + [
-                'kata_sandi' => Hash::make('password'),
+                'kata_sandi' => Hash::make($sandi),
             ]);
         }
     }

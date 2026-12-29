@@ -77,6 +77,24 @@
         </section>
     @endif
 
+    @php
+        $pesananLain = $pembayaranPosMenunggu->where('id', '!=', $pembayaran?->id);
+    @endphp
+    @if ($pesananLain->isNotEmpty())
+        <section class="panel-admin mb-5" aria-labelledby="judul-pesanan-menunggu">
+            <h2 id="judul-pesanan-menunggu" class="judul-panel">Pesanan lain masih menunggu pembayaran</h2>
+            <p class="teks-redup">{{ $pesananLain->count() }} pesanan</p>
+            <ul class="mt-3 divide-y divide-zinc-100">
+                @foreach ($pesananLain as $pesanan)
+                    <li class="flex items-center justify-between gap-3 py-2">
+                        <span>{{ $pesanan->kode_transaksi }}</span>
+                        <a href="{{ $pesanan->status_url }}" class="tombol-sekunder">Periksa status</a>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($transaksiTerbaru && ! ($transaksiTerbaru->metode_pembayaran === 'tunai' && $transaksiTerbaru->status === 'selesai'))
         <section class="panel-admin mb-5 border-emerald-200" aria-labelledby="judul-transaksi-pos-terbaru">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
